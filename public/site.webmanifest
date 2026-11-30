@@ -1,0 +1,26 @@
+{
+  "name": "Shoolini University Online",
+  "short_name": "Shoolini Online",
+  "description": "UGC-Entitled and NAAC A+ Accredited Online MBA, MCA, MA, BBA, BCOM & BCA Degree Programs from Shoolini University, Solan.",
+  "start_url": "/shoolini-university-online",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#FC1846",
+  "icons": [
+    {
+      "src": "/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

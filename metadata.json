@@ -1,0 +1,8 @@
+{
+  "name": "Shoolini University Online Degree Programs",
+  "description": "Shoolini University Solan Online & Distance Education Degrees (MBA, MCA, MA, BBA, BCOM, BCA) — UGC Entitled, NAAC A+ Accredited with Pay After Placement.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

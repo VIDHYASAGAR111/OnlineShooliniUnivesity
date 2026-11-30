@@ -1,0 +1,26 @@
+@import "tailwindcss";
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    color: #1e2430;
+    background-color: #ffffff;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+}
+
+.shoolini-gradient-btn {
+  background: linear-gradient(90deg, #ff1b4b 0%, #fb1978 52%, #f422d4 100%);
+}
+
+.shoolini-gradient-btn:hover {
+  background: linear-gradient(90deg, #ea1542 0%, #e4146b 52%, #dc19be 100%);
+}
