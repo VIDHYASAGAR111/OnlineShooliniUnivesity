@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import {
   ADMIN_SESSION_COOKIE_NAME,
   checkShooliniSlugAvailable,
+  completeSupabasePasswordRecovery,
   createSupabaseBlogPost,
   deleteShooliniMediaItem,
   deleteSupabaseBlogPost,
@@ -614,6 +615,34 @@ ${blogXml}
       return res.status(result.status).json({ ok: false, error: result.error });
     }
     return res.json({ ok: true });
+  }));
+
+  app.post('/api/blog-admin/update-password', asyncHandler(async (req, res) => {
+    if (!verifySameOriginOrXhr(req)) {
+      return res.status(403).json({ ok: false, error: 'Cross-site request rejected.' });
+    }
+    const clientIp = req.ip || 'unknown';
+    if (!checkRateLimit(`update-pass-${clientIp}`, 8)) {
+      return res.status(429).json({ ok: false, error: 'Too many attempts. Please wait a few minutes.' });
+    }
+    const body = (req.body || {}) as { accessToken?: unknown; newPassword?: unknown };
+    const accessToken = typeof body.accessToken === 'string' ? body.accessToken : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+    const result = await completeSupabasePasswordRecovery(accessToken, newPassword);
+    if (!result.ok) {
+      return res.status(result.status).json({ ok: false, error: result.error });
+    }
+    setAdminSessionCookie(req, res, result.context.token);
+    return res.json({
+      ok: true,
+      user: {
+        id: result.context.user.id,
+        email: result.context.user.email,
+        role: result.context.role,
+        websiteId: PORTAL_WEBSITE_ID,
+        websiteName: PORTAL_WEBSITE_NAME,
+      },
+    });
   }));
 
   app.get('/api/blog-admin/me', asyncHandler(async (req, res) => {

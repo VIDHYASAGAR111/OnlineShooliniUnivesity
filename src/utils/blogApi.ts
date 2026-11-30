@@ -251,6 +251,31 @@ export async function requestPasswordResetApi(
   }
 }
 
+export async function completePasswordResetApi(
+  accessToken: string,
+  newPassword: string
+): Promise<{ ok: true; token: string; user: BlogAdminUser } | { ok: false; error: string }> {
+  try {
+    const res = await fetch('/api/blog-admin/update-password', {
+      method: 'POST',
+      credentials: 'include',
+      headers: buildAdminHeaders(undefined, true),
+      body: JSON.stringify({ accessToken, newPassword }),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      user?: BlogAdminUser;
+      error?: string;
+    } | null;
+    if (!res.ok || !data?.ok || !data.user) {
+      return { ok: false, error: data?.error || 'Unable to update administrator password.' };
+    }
+    return { ok: true, token: '', user: data.user };
+  } catch {
+    return { ok: false, error: 'Network error while updating password.' };
+  }
+}
+
 // --- Dashboard Stats ---
 
 export async function fetchDashboardStatsApi(token = ''): Promise<{

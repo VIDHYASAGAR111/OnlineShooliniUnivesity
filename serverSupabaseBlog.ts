@@ -582,6 +582,65 @@ export async function sendSupabasePasswordReset(
   return { ok: true };
 }
 
+export async function completeSupabasePasswordRecovery(
+  accessToken: string,
+  newPassword: string
+): Promise<
+  | { ok: true; context: AdminUserContext }
+  | { ok: false; status: number; error: string }
+> {
+  const cfgRes = getSupabaseServerConfig();
+  if (!cfgRes.ok) return { ok: false, status: 503, error: cfgRes.error };
+  const cfg = cfgRes.config;
+
+  const cleanToken = accessToken.trim();
+  if (!cleanToken || cleanToken.length > 4096) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Recovery token is missing or invalid. Please request a fresh reset email.',
+    };
+  }
+  if (newPassword.length < 8 || newPassword.length > 128) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'New password must be between 8 and 128 characters.',
+    };
+  }
+
+  const updateRes = await fetchWithTimeout(`${cfg.origin}/auth/v1/user`, {
+    method: 'PUT',
+    headers: {
+      apikey: cfg.serviceRoleKey,
+      Authorization: `Bearer ${cleanToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ password: newPassword }),
+  });
+
+  const userJson = (await updateRes.json().catch(() => null)) as {
+    id?: string;
+    email?: string;
+    msg?: string;
+  } | null;
+
+  if (!updateRes.ok || !userJson?.id) {
+    return {
+      ok: false,
+      status: 400,
+      error:
+        userJson?.msg ||
+        'Password reset link has expired or is invalid. Please request a new reset email.',
+    };
+  }
+
+  return resolveAdminContext(cfg, cleanToken, {
+    id: userJson.id,
+    email: userJson.email,
+  });
+}
+
 async function resolveAdminContext(
   cfg: SupabaseServerConfig,
   accessToken: string,
