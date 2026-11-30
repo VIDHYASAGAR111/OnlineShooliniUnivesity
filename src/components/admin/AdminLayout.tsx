@@ -11,6 +11,7 @@ import {
   Menu,
   Plus,
   Settings,
+  UserCog,
   Users,
   UserSquare2,
   X,
@@ -27,6 +28,7 @@ export type AdminRouteKey =
   | 'authors'
   | 'media'
   | 'leads'
+  | 'users'
   | 'settings';
 
 interface AdminLayoutProps {
@@ -44,6 +46,7 @@ const SIDEBAR_ITEMS: Array<{
   label: string;
   path: string;
   icon: React.ComponentType<{ className?: string }>;
+  ownerOnly?: boolean;
 }> = [
   { key: 'dashboard', label: 'Dashboard', path: '/admin/', icon: LayoutDashboard },
   { key: 'blogs', label: 'All Blogs', path: '/admin/blogs', icon: FileText },
@@ -52,6 +55,7 @@ const SIDEBAR_ITEMS: Array<{
   { key: 'authors', label: 'Authors', path: '/admin/authors', icon: UserSquare2 },
   { key: 'media', label: 'Media Library', path: '/admin/media', icon: ImageIcon },
   { key: 'leads', label: 'Leads', path: '/admin/leads', icon: Users },
+  { key: 'users', label: 'Admin Users', path: '/admin/users', icon: UserCog, ownerOnly: true },
   { key: 'settings', label: 'Settings', path: '/admin/settings', icon: Settings },
 ];
 
@@ -63,6 +67,7 @@ const ROUTE_TITLES: Record<AdminRouteKey, string> = {
   authors: 'Authors',
   media: 'Media Library',
   leads: 'Student Leads',
+  users: 'CMS Users & Access',
   settings: 'Settings',
 };
 
@@ -117,7 +122,7 @@ export function AdminLayout({
       </div>
 
       <nav aria-label="Admin Sidebar" className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
-        {SIDEBAR_ITEMS.map((item) => {
+        {SIDEBAR_ITEMS.filter((item) => !item.ownerOnly || Boolean(adminUser.canManageUsers)).map((item) => {
           const Icon = item.icon;
           const active = activeRoute === item.key;
           return (

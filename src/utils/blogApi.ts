@@ -14,6 +14,17 @@ export interface BlogAdminUser {
   role: string;
   websiteId: string;
   websiteName: string;
+  canManageUsers?: boolean;
+}
+
+export interface CmsTeamMember {
+  userId: string;
+  email: string;
+  role: 'master_admin' | 'website_admin' | 'editor';
+  websiteId: string | null;
+  isOwner: boolean;
+  createdAt: string;
+  lastSignInAt: string;
 }
 
 export interface DashboardStats {
@@ -821,5 +832,109 @@ export async function fetchSupabaseSchemaStatusApi(token: string): Promise<{
     return data || { ok: false };
   } catch {
     return { ok: false };
+  }
+}
+
+// --- Owner-Only CMS Users ---
+
+export async function fetchAdminUsersApi(
+  token = ''
+): Promise<{ ok: true; members: CmsTeamMember[] } | { ok: false; error: string }> {
+  try {
+    const res = await adminFetch('/api/admin/users', {}, token);
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      members?: CmsTeamMember[];
+      error?: string;
+    } | null;
+    if (!res.ok || !data?.ok || !Array.isArray(data.members)) {
+      return { ok: false, error: data?.error || 'Unable to load CMS users.' };
+    }
+    return { ok: true, members: data.members };
+  } catch {
+    return { ok: false, error: 'Network error loading CMS users.' };
+  }
+}
+
+export async function createAdminUserApi(
+  token: string,
+  payload: { email: string; password: string; role: 'editor' | 'website_admin' }
+): Promise<{ ok: true; members: CmsTeamMember[] } | { ok: false; error: string }> {
+  try {
+    const res = await adminFetch(
+      '/api/admin/users',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      token,
+      true
+    );
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      members?: CmsTeamMember[];
+      error?: string;
+    } | null;
+    if (!res.ok || !data?.ok || !Array.isArray(data.members)) {
+      return { ok: false, error: data?.error || 'Unable to add CMS user.' };
+    }
+    return { ok: true, members: data.members };
+  } catch {
+    return { ok: false, error: 'Network error adding CMS user.' };
+  }
+}
+
+export async function updateAdminUserApi(
+  token: string,
+  userId: string,
+  payload: { password?: string; role?: 'editor' | 'website_admin' }
+): Promise<{ ok: true; members: CmsTeamMember[] } | { ok: false; error: string }> {
+  try {
+    const res = await adminFetch(
+      `/api/admin/users/${encodeURIComponent(userId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      },
+      token,
+      true
+    );
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      members?: CmsTeamMember[];
+      error?: string;
+    } | null;
+    if (!res.ok || !data?.ok || !Array.isArray(data.members)) {
+      return { ok: false, error: data?.error || 'Unable to update CMS user.' };
+    }
+    return { ok: true, members: data.members };
+  } catch {
+    return { ok: false, error: 'Network error updating CMS user.' };
+  }
+}
+
+export async function deleteAdminUserApi(
+  token: string,
+  userId: string
+): Promise<{ ok: true; members: CmsTeamMember[] } | { ok: false; error: string }> {
+  try {
+    const res = await adminFetch(
+      `/api/admin/users/${encodeURIComponent(userId)}`,
+      {
+        method: 'DELETE',
+      },
+      token
+    );
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      members?: CmsTeamMember[];
+      error?: string;
+    } | null;
+    if (!res.ok || !data?.ok || !Array.isArray(data.members)) {
+      return { ok: false, error: data?.error || 'Unable to remove CMS user.' };
+    }
+    return { ok: true, members: data.members };
+  } catch {
+    return { ok: false, error: 'Network error removing CMS user.' };
   }
 }

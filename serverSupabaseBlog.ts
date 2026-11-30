@@ -577,7 +577,32 @@ export async function sendSupabasePasswordReset(
   });
 
   if (!res.ok) {
-    return { ok: false, status: 400, error: 'Unable to send password reset email.' };
+    const errJson = (await res.json().catch(() => null)) as {
+      msg?: string;
+      message?: string;
+      error_description?: string;
+      error?: string;
+    } | null;
+    const rawMsg = (
+      errJson?.msg ||
+      errJson?.error_description ||
+      errJson?.message ||
+      errJson?.error ||
+      ''
+    ).trim();
+    if (res.status === 429 || /rate limit|once every|too many/i.test(rawMsg)) {
+      return {
+        ok: false,
+        status: 429,
+        error:
+          'Supabase email limit reached (default SMTP allows ~2 reset emails/hour). Wait a bit, paste your previous localhost:3000 link below, or reset directly in Supabase Dashboard → Authentication → Users.',
+      };
+    }
+    return {
+      ok: false,
+      status: res.status >= 400 && res.status < 500 ? res.status : 400,
+      error: rawMsg || 'Unable to send password reset email.',
+    };
   }
   return { ok: true };
 }
@@ -1865,3 +1890,407 @@ export async function updateAdminLeadStatus(
 
   return { ok: true };
 }
+
+// --- Owner-Only CMS User & Access Management ---
+
+export interface CmsAdminMember {
+  userId: string;
+  email: string;
+  role: 'master_admin' | 'website_admin' | 'editor';
+  websiteId: string | null;
+  isOwner: boolean;
+  createdAt: string;
+  lastSignInAt: string;
+}
+
+interface OwnerLockRecord {
+  ownerUserId: string;
+  ownerEmail: string;
+}
+
+interface SupabaseAuthUserRow {
+  id: string;
+  email?: string;
+  created_at?: string;
+  last_sign_in_at?: string | null;
+}
+
+const DESIGNATED_OWNER_EMAIL = (
+  process.env.CMS_OWNER_EMAIL || 'vidyasagarchaurasiya38@gmail.com'
+)
+  .trim()
+  .toLowerCase();
+
+async function fetchAuthUsersMap(
+  cfg: SupabaseServerConfig
+): Promise<Map<string, SupabaseAuthUserRow>> {
+  const map = new Map<string, SupabaseAuthUserRow>();
+  const res = await fetchWithTimeout(`${cfg.origin}/auth/v1/admin/users?page=1&per_page=200`, {
+    method: 'GET',
+    headers: {
+      apikey: cfg.serviceRoleKey,
+      Authorization: `Bearer ${cfg.serviceRoleKey}`,
+    },
+  });
+  if (!res.ok) return map;
+  const json = (await res.json().catch(() => null)) as { users?: SupabaseAuthUserRow[] } | null;
+  for (const u of json?.users || []) {
+    if (u?.id) map.set(u.id, u);
+  }
+  return map;
+}
+
+async function resolveOrInitOwnerRecord(
+  cfg: SupabaseServerConfig
+): Promise<OwnerLockRecord | null> {
+  const existing = await readCmsMetaJson<OwnerLockRecord | null>(cfg, 'owner.json', null);
+  if (existing?.ownerUserId) return existing;
+
+  const adminsRes = await fetchWithTimeout(
+    `${cfg.origin}/rest/v1/blog_admins?select=user_id,role,website_id`,
+    {
+      method: 'GET',
+      headers: {
+        apikey: cfg.serviceRoleKey,
+        Authorization: `Bearer ${cfg.serviceRoleKey}`,
+      },
+    }
+  );
+  if (!adminsRes.ok) return null;
+  const rows = (await adminsRes.json().catch(() => [])) as Array<{
+    user_id: string;
+    role: string;
+    website_id: string | null;
+  }>;
+  const scoped = rows.filter(
+    (r) => r.role === 'master_admin' || r.website_id === PORTAL_WEBSITE_ID
+  );
+  if (scoped.length === 0) return null;
+
+  const usersMap = await fetchAuthUsersMap(cfg);
+  const byDesignatedEmail = scoped.find((r) => {
+    const u = usersMap.get(r.user_id);
+    return u?.email?.trim().toLowerCase() === DESIGNATED_OWNER_EMAIL;
+  });
+  const byMasterRole = scoped.find((r) => r.role === 'master_admin');
+  const chosen = byDesignatedEmail || byMasterRole || scoped[0];
+  const chosenEmail = usersMap.get(chosen.user_id)?.email || '';
+
+  const record: OwnerLockRecord = {
+    ownerUserId: chosen.user_id,
+    ownerEmail: chosenEmail.toLowerCase(),
+  };
+  await writeCmsMetaJson(cfg, 'owner.json', record);
+  return record;
+}
+
+export async function isCmsOwner(
+  cfg: SupabaseServerConfig,
+  admin: AdminUserContext
+): Promise<boolean> {
+  if (admin.role === 'master_admin') return true;
+  if (admin.user.email && admin.user.email.trim().toLowerCase() === DESIGNATED_OWNER_EMAIL) {
+    return true;
+  }
+  const ownerRec = await resolveOrInitOwnerRecord(cfg);
+  if (!ownerRec) return false;
+  return ownerRec.ownerUserId === admin.user.id;
+}
+
+export async function listCmsAdminMembers(
+  cfg: SupabaseServerConfig,
+  admin: AdminUserContext
+): Promise<{ ok: true; members: CmsAdminMember[] } | { ok: false; status: number; error: string }> {
+  const allowed = await isCmsOwner(cfg, admin);
+  if (!allowed) {
+    return {
+      ok: false,
+      status: 403,
+      error: 'Only the primary website owner can view or manage CMS users.',
+    };
+  }
+
+  const [adminsRes, usersMap, ownerRec] = await Promise.all([
+    fetchWithTimeout(`${cfg.origin}/rest/v1/blog_admins?select=user_id,role,website_id`, {
+      method: 'GET',
+      headers: {
+        apikey: cfg.serviceRoleKey,
+        Authorization: `Bearer ${cfg.serviceRoleKey}`,
+      },
+    }),
+    fetchAuthUsersMap(cfg),
+    resolveOrInitOwnerRecord(cfg),
+  ]);
+
+  if (!adminsRes.ok) {
+    return { ok: false, status: 500, error: 'Unable to load CMS admin users.' };
+  }
+
+  const rows = (await adminsRes.json().catch(() => [])) as Array<{
+    user_id: string;
+    role: string;
+    website_id: string | null;
+  }>;
+
+  const members: CmsAdminMember[] = rows
+    .filter((r) => r.role === 'master_admin' || r.website_id === PORTAL_WEBSITE_ID)
+    .map((r) => {
+      const authUser = usersMap.get(r.user_id);
+      const email = authUser?.email || '';
+      const normalizedRole: CmsAdminMember['role'] =
+        r.role === 'master_admin'
+          ? 'master_admin'
+          : r.role === 'editor'
+            ? 'editor'
+            : 'website_admin';
+      const isOwner =
+        normalizedRole === 'master_admin' ||
+        ownerRec?.ownerUserId === r.user_id ||
+        email.trim().toLowerCase() === DESIGNATED_OWNER_EMAIL;
+      return {
+        userId: r.user_id,
+        email: email || r.user_id,
+        role: normalizedRole,
+        websiteId: r.website_id,
+        isOwner,
+        createdAt: authUser?.created_at || '',
+        lastSignInAt: authUser?.last_sign_in_at || '',
+      };
+    });
+
+  return { ok: true, members };
+}
+
+export async function createCmsAdminMember(
+  cfg: SupabaseServerConfig,
+  admin: AdminUserContext,
+  payload: { email: string; password: string; role?: string }
+): Promise<{ ok: true; members: CmsAdminMember[] } | { ok: false; status: number; error: string }> {
+  const allowed = await isCmsOwner(cfg, admin);
+  if (!allowed) {
+    return {
+      ok: false,
+      status: 403,
+      error: 'Only the primary website owner can add new CMS users.',
+    };
+  }
+
+  const cleanEmail = payload.email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+    return { ok: false, status: 400, error: 'Please enter a valid email address.' };
+  }
+  if (payload.password.length < 8 || payload.password.length > 128) {
+    return { ok: false, status: 400, error: 'Password must be between 8 and 128 characters.' };
+  }
+  const targetRole: 'editor' | 'website_admin' =
+    payload.role === 'website_admin' ? 'website_admin' : 'editor';
+
+  // Ensure owner record is locked to current owner before adding any sub-user
+  await resolveOrInitOwnerRecord(cfg);
+
+  const usersMap = await fetchAuthUsersMap(cfg);
+  let targetUserId = '';
+  for (const [uid, u] of usersMap.entries()) {
+    if (u.email?.trim().toLowerCase() === cleanEmail) {
+      targetUserId = uid;
+      break;
+    }
+  }
+
+  if (targetUserId) {
+    // User already exists in Supabase Auth — update password if provided and grant shoolini role
+    const updRes = await fetchWithTimeout(
+      `${cfg.origin}/auth/v1/admin/users/${encodeURIComponent(targetUserId)}`,
+      {
+        method: 'PUT',
+        headers: {
+          apikey: cfg.serviceRoleKey,
+          Authorization: `Bearer ${cfg.serviceRoleKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ password: payload.password, email_confirm: true }),
+      }
+    );
+    if (!updRes.ok) {
+      return { ok: false, status: 400, error: 'Unable to update existing user credentials.' };
+    }
+  } else {
+    const createRes = await fetchWithTimeout(`${cfg.origin}/auth/v1/admin/users`, {
+      method: 'POST',
+      headers: {
+        apikey: cfg.serviceRoleKey,
+        Authorization: `Bearer ${cfg.serviceRoleKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        email: cleanEmail,
+        password: payload.password,
+        email_confirm: true,
+      }),
+    });
+    const createdJson = (await createRes.json().catch(() => null)) as {
+      id?: string;
+      msg?: string;
+    } | null;
+    if (!createRes.ok || !createdJson?.id) {
+      return {
+        ok: false,
+        status: 400,
+        error: createdJson?.msg || 'Unable to create Supabase user account.',
+      };
+    }
+    targetUserId = createdJson.id;
+  }
+
+  // Upsert blog_admins entry for this website
+  const existingAdminRes = await fetchWithTimeout(
+    `${cfg.origin}/rest/v1/blog_admins?user_id=eq.${encodeURIComponent(targetUserId)}&website_id=eq.${PORTAL_WEBSITE_ID}&select=user_id`,
+    {
+      method: 'GET',
+      headers: {
+        apikey: cfg.serviceRoleKey,
+        Authorization: `Bearer ${cfg.serviceRoleKey}`,
+      },
+    }
+  );
+  const existingRows = (await existingAdminRes.json().catch(() => [])) as Array<{ user_id: string }>;
+
+  if (Array.isArray(existingRows) && existingRows.length > 0) {
+    await fetchWithTimeout(
+      `${cfg.origin}/rest/v1/blog_admins?user_id=eq.${encodeURIComponent(targetUserId)}&website_id=eq.${PORTAL_WEBSITE_ID}`,
+      {
+        method: 'PATCH',
+        headers: {
+          apikey: cfg.serviceRoleKey,
+          Authorization: `Bearer ${cfg.serviceRoleKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ role: targetRole }),
+      }
+    );
+  } else {
+    const insertRes = await fetchWithTimeout(`${cfg.origin}/rest/v1/blog_admins`, {
+      method: 'POST',
+      headers: {
+        apikey: cfg.serviceRoleKey,
+        Authorization: `Bearer ${cfg.serviceRoleKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        user_id: targetUserId,
+        role: targetRole,
+        website_id: PORTAL_WEBSITE_ID,
+      }),
+    });
+    if (!insertRes.ok) {
+      return { ok: false, status: 500, error: 'User created but role assignment failed.' };
+    }
+  }
+
+  return listCmsAdminMembers(cfg, admin);
+}
+
+export async function updateCmsAdminMember(
+  cfg: SupabaseServerConfig,
+  admin: AdminUserContext,
+  targetUserId: string,
+  payload: { password?: string; role?: string }
+): Promise<{ ok: true; members: CmsAdminMember[] } | { ok: false; status: number; error: string }> {
+  const allowed = await isCmsOwner(cfg, admin);
+  if (!allowed) {
+    return {
+      ok: false,
+      status: 403,
+      error: 'Only the primary website owner can update CMS users.',
+    };
+  }
+  if (!UUID_RE.test(targetUserId)) {
+    return { ok: false, status: 400, error: 'Invalid user ID.' };
+  }
+
+  if (payload.password !== undefined && payload.password !== '') {
+    if (payload.password.length < 8 || payload.password.length > 128) {
+      return { ok: false, status: 400, error: 'Password must be between 8 and 128 characters.' };
+    }
+    const updAuth = await fetchWithTimeout(
+      `${cfg.origin}/auth/v1/admin/users/${encodeURIComponent(targetUserId)}`,
+      {
+        method: 'PUT',
+        headers: {
+          apikey: cfg.serviceRoleKey,
+          Authorization: `Bearer ${cfg.serviceRoleKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ password: payload.password }),
+      }
+    );
+    if (!updAuth.ok) {
+      return { ok: false, status: 400, error: 'Unable to update user password.' };
+    }
+  }
+
+  if (payload.role && targetUserId !== admin.user.id) {
+    const nextRole: 'editor' | 'website_admin' =
+      payload.role === 'website_admin' ? 'website_admin' : 'editor';
+    const updRole = await fetchWithTimeout(
+      `${cfg.origin}/rest/v1/blog_admins?user_id=eq.${encodeURIComponent(targetUserId)}&website_id=eq.${PORTAL_WEBSITE_ID}`,
+      {
+        method: 'PATCH',
+        headers: {
+          apikey: cfg.serviceRoleKey,
+          Authorization: `Bearer ${cfg.serviceRoleKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ role: nextRole }),
+      }
+    );
+    if (!updRole.ok) {
+      return { ok: false, status: 500, error: 'Unable to update user role.' };
+    }
+  }
+
+  return listCmsAdminMembers(cfg, admin);
+}
+
+export async function deleteCmsAdminMember(
+  cfg: SupabaseServerConfig,
+  admin: AdminUserContext,
+  targetUserId: string
+): Promise<{ ok: true; members: CmsAdminMember[] } | { ok: false; status: number; error: string }> {
+  const allowed = await isCmsOwner(cfg, admin);
+  if (!allowed) {
+    return {
+      ok: false,
+      status: 403,
+      error: 'Only the primary website owner can remove CMS users.',
+    };
+  }
+  if (!UUID_RE.test(targetUserId)) {
+    return { ok: false, status: 400, error: 'Invalid user ID.' };
+  }
+  const ownerRec = await resolveOrInitOwnerRecord(cfg);
+  if (targetUserId === admin.user.id || targetUserId === ownerRec?.ownerUserId) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'The primary owner account cannot remove itself.',
+    };
+  }
+
+  const delRes = await fetchWithTimeout(
+    `${cfg.origin}/rest/v1/blog_admins?user_id=eq.${encodeURIComponent(targetUserId)}&website_id=eq.${PORTAL_WEBSITE_ID}`,
+    {
+      method: 'DELETE',
+      headers: {
+        apikey: cfg.serviceRoleKey,
+        Authorization: `Bearer ${cfg.serviceRoleKey}`,
+      },
+    }
+  );
+  if (!delRes.ok) {
+    return { ok: false, status: 500, error: 'Unable to revoke user access.' };
+  }
+
+  return listCmsAdminMembers(cfg, admin);
+}
+

@@ -11,6 +11,7 @@ import {
 import {
   type BlogAdminUser,
   type CmsSettingsData,
+  type CmsTeamMember,
   deleteBlogPostApi,
   duplicateBlogPostApi,
   fetchAdminAuthorsApi,
@@ -18,6 +19,7 @@ import {
   fetchAdminCategoriesApi,
   fetchAdminLeadsApi,
   fetchAdminSettingsApi,
+  fetchAdminUsersApi,
   fetchMediaLibraryApi,
   fetchSupabaseSchemaStatusApi,
   logoutAdminApi,
@@ -36,6 +38,7 @@ import {
   AdminCategoriesPage,
   AdminMediaLibraryPage,
 } from './AdminTaxonomyAndMediaPages';
+import { AdminUsersPage } from './AdminUsersPage';
 
 interface AdminAppProps {
   currentPath: string;
@@ -61,6 +64,7 @@ function resolveAdminRoute(pathname: string): {
   if (clean === '/admin/authors') return { key: 'authors' };
   if (clean === '/admin/media') return { key: 'media' };
   if (clean === '/admin/leads') return { key: 'leads' };
+  if (clean === '/admin/users') return { key: 'users' };
   if (clean === '/admin/settings') return { key: 'settings' };
   return { key: 'dashboard' };
 }
@@ -79,6 +83,7 @@ export function AdminApp({
   const [authors, setAuthors] = useState<BlogAuthor[]>([]);
   const [mediaItems, setMediaItems] = useState<MediaItem[]>([]);
   const [leads, setLeads] = useState<LeadRecord[]>([]);
+  const [teamMembers, setTeamMembers] = useState<CmsTeamMember[]>([]);
   const [settings, setSettings] = useState<CmsSettingsData>(DEFAULT_CMS_SETTINGS);
   const [schemaStatus, setSchemaStatus] = useState<{
     ok: boolean;
@@ -98,10 +103,10 @@ export function AdminApp({
     setAdminUser(null);
   }, []);
 
-  const loadWorkspaceData = useCallback(async (activeToken: string) => {
+  const loadWorkspaceData = useCallback(async (activeToken: string, canManageUsers = false) => {
     setLoadingWorkspace(true);
     setBannerError('');
-    const [bRes, cRes, aRes, mRes, lRes, sRes, schRes] = await Promise.all([
+    const [bRes, cRes, aRes, mRes, lRes, sRes, schRes, uRes] = await Promise.all([
       fetchAdminBlogsApi(activeToken),
       fetchAdminCategoriesApi(activeToken),
       fetchAdminAuthorsApi(activeToken),
@@ -109,6 +114,7 @@ export function AdminApp({
       fetchAdminLeadsApi(activeToken),
       fetchAdminSettingsApi(activeToken),
       fetchSupabaseSchemaStatusApi(activeToken),
+      canManageUsers ? fetchAdminUsersApi(activeToken) : Promise.resolve(null),
     ]);
 
     if (bRes.ok) setBlogs(bRes.posts);
@@ -119,6 +125,7 @@ export function AdminApp({
     if (lRes.ok) setLeads(lRes.leads);
     if (sRes.ok) setSettings(sRes.settings);
     if (schRes.ok) setSchemaStatus(schRes);
+    if (uRes && uRes.ok) setTeamMembers(uRes.members);
     setLoadingWorkspace(false);
   }, []);
 
@@ -134,7 +141,7 @@ export function AdminApp({
       }
       setAdminUser(res.user);
       setAuthChecking(false);
-      loadWorkspaceData('');
+      loadWorkspaceData('', Boolean(res.user.canManageUsers));
     });
     return () => {
       active = false;
@@ -155,7 +162,7 @@ export function AdminApp({
     setToken(nextToken);
     setAdminUser(user);
     setAuthChecking(false);
-    loadWorkspaceData(nextToken);
+    loadWorkspaceData(nextToken, Boolean(user.canManageUsers));
     onNavigateUrl('/admin/');
   };
 
@@ -316,6 +323,16 @@ export function AdminApp({
             leads={leads}
             loading={loadingWorkspace}
             onUpdated={setLeads}
+          />
+        )}
+
+        {route.key === 'users' && (
+          <AdminUsersPage
+            token={token}
+            adminUser={adminUser}
+            members={teamMembers}
+            loading={loadingWorkspace}
+            onUpdated={setTeamMembers}
           />
         )}
 

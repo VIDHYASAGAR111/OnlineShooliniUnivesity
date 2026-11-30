@@ -19,7 +19,7 @@ interface AdminLoginPageProps {
 export function AdminLoginPage({ onLoginSuccess, onBackToWebsite }: AdminLoginPageProps) {
   const [view, setView] = useState<'login' | 'reset' | 'first_setup' | 'new_password'>('login');
   const [hasAnyAdmin, setHasAnyAdmin] = useState<boolean>(true);
-  const [email, setEmail] = useState(MASTER_ADMIN_EMAIL);
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [recoveryToken, setRecoveryToken] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -269,6 +269,7 @@ export function AdminLoginPage({ onLoginSuccess, onBackToWebsite }: AdminLoginPa
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
+                  placeholder={`e.g. vidyasagarchaurasiya38@gmail.com or ${MASTER_ADMIN_EMAIL}`}
                   className="w-full border border-gray-300 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#FC1846]"
                 />
               </div>
@@ -334,6 +335,7 @@ export function AdminLoginPage({ onLoginSuccess, onBackToWebsite }: AdminLoginPa
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                placeholder={`Enter your registered email (e.g. ${MASTER_ADMIN_EMAIL})`}
                 className="w-full border border-gray-300 rounded-lg px-3.5 py-2.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#FC1846]"
               />
             </div>

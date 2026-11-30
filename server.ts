@@ -7,7 +7,9 @@ import {
   ADMIN_SESSION_COOKIE_NAME,
   checkShooliniSlugAvailable,
   completeSupabasePasswordRecovery,
+  createCmsAdminMember,
   createSupabaseBlogPost,
+  deleteCmsAdminMember,
   deleteShooliniMediaItem,
   deleteSupabaseBlogPost,
   duplicateSupabaseBlogPost,
@@ -17,8 +19,10 @@ import {
   getShooliniCmsSettings,
   getSupabaseSchemaCapabilities,
   getSupabaseServerConfig,
+  isCmsOwner,
   listAdminLeads,
   listAdminShooliniBlogs,
+  listCmsAdminMembers,
   listShooliniAuthors,
   listShooliniCategories,
   listShooliniMedia,
@@ -33,6 +37,7 @@ import {
   sendSupabasePasswordReset,
   signInSupabaseAdmin,
   updateAdminLeadStatus,
+  updateCmsAdminMember,
   updateShooliniMediaAlt,
   updateSupabaseBlogPost,
   updateSupabaseBlogStatus,
@@ -553,6 +558,8 @@ ${blogXml}
     if (!reg.ok) {
       return res.status(reg.status).json({ ok: false, error: reg.error });
     }
+    const cfg = getSupabaseServerConfig();
+    const canManageUsers = cfg.ok ? await isCmsOwner(cfg.config, reg.context) : false;
     setAdminSessionCookie(req, res, reg.context.token);
     return res.status(201).json({
       ok: true,
@@ -562,6 +569,7 @@ ${blogXml}
         role: reg.context.role,
         websiteId: PORTAL_WEBSITE_ID,
         websiteName: PORTAL_WEBSITE_NAME,
+        canManageUsers,
       },
     });
   }));
@@ -581,6 +589,8 @@ ${blogXml}
     if (!signIn.ok) {
       return res.status(signIn.status).json({ ok: false, error: signIn.error });
     }
+    const cfg = getSupabaseServerConfig();
+    const canManageUsers = cfg.ok ? await isCmsOwner(cfg.config, signIn.context) : false;
     setAdminSessionCookie(req, res, signIn.context.token);
     return res.json({
       ok: true,
@@ -590,6 +600,7 @@ ${blogXml}
         role: signIn.context.role,
         websiteId: PORTAL_WEBSITE_ID,
         websiteName: PORTAL_WEBSITE_NAME,
+        canManageUsers,
       },
     });
   }));
@@ -632,6 +643,8 @@ ${blogXml}
     if (!result.ok) {
       return res.status(result.status).json({ ok: false, error: result.error });
     }
+    const cfg = getSupabaseServerConfig();
+    const canManageUsers = cfg.ok ? await isCmsOwner(cfg.config, result.context) : false;
     setAdminSessionCookie(req, res, result.context.token);
     return res.json({
       ok: true,
@@ -641,6 +654,7 @@ ${blogXml}
         role: result.context.role,
         websiteId: PORTAL_WEBSITE_ID,
         websiteName: PORTAL_WEBSITE_NAME,
+        canManageUsers,
       },
     });
   }));
@@ -650,6 +664,7 @@ ${blogXml}
     if (!auth.ok) {
       return res.status(auth.status).json({ ok: false, error: auth.error });
     }
+    const canManageUsers = await isCmsOwner(auth.config, auth.context);
     return res.json({
       ok: true,
       user: {
@@ -658,6 +673,7 @@ ${blogXml}
         role: auth.context.role,
         websiteId: PORTAL_WEBSITE_ID,
         websiteName: PORTAL_WEBSITE_NAME,
+        canManageUsers,
       },
     });
   }));
@@ -701,6 +717,86 @@ ${blogXml}
       recentBlogs: posts.slice(0, 6),
       recentLeads: shooliniLeads.slice(0, 6),
     });
+  }));
+
+  // --- Owner-Only CMS User Management ---
+  app.get('/api/admin/users', asyncHandler(async (req, res) => {
+    const auth = await verifySupabaseAdminRequest(req);
+    if (!auth.ok) {
+      return res.status(auth.status).json({ ok: false, error: auth.error });
+    }
+    const result = await listCmsAdminMembers(auth.config, auth.context);
+    if (!result.ok) {
+      return res.status(result.status).json({ ok: false, error: result.error });
+    }
+    return res.json({ ok: true, members: result.members });
+  }));
+
+  app.post('/api/admin/users', asyncHandler(async (req, res) => {
+    if (!verifySameOriginOrXhr(req)) {
+      return res.status(403).json({ ok: false, error: 'Cross-site request rejected.' });
+    }
+    const clientIp = req.ip || 'unknown';
+    if (!checkRateLimit(`admin-users-write-${clientIp}`, 20)) {
+      return res.status(429).json({ ok: false, error: 'Too many user management requests. Please wait.' });
+    }
+    const auth = await verifySupabaseAdminRequest(req);
+    if (!auth.ok) {
+      return res.status(auth.status).json({ ok: false, error: auth.error });
+    }
+    const body = (req.body || {}) as { email?: unknown; password?: unknown; role?: unknown };
+    const email = typeof body.email === 'string' ? body.email : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    const role = typeof body.role === 'string' ? body.role : 'editor';
+    const result = await createCmsAdminMember(auth.config, auth.context, { email, password, role });
+    if (!result.ok) {
+      return res.status(result.status).json({ ok: false, error: result.error });
+    }
+    return res.status(201).json({ ok: true, members: result.members });
+  }));
+
+  app.put('/api/admin/users/:userId', asyncHandler(async (req, res) => {
+    if (!verifySameOriginOrXhr(req)) {
+      return res.status(403).json({ ok: false, error: 'Cross-site request rejected.' });
+    }
+    const clientIp = req.ip || 'unknown';
+    if (!checkRateLimit(`admin-users-write-${clientIp}`, 20)) {
+      return res.status(429).json({ ok: false, error: 'Too many user management requests. Please wait.' });
+    }
+    const auth = await verifySupabaseAdminRequest(req);
+    if (!auth.ok) {
+      return res.status(auth.status).json({ ok: false, error: auth.error });
+    }
+    const body = (req.body || {}) as { password?: unknown; role?: unknown };
+    const password = typeof body.password === 'string' ? body.password : undefined;
+    const role = typeof body.role === 'string' ? body.role : undefined;
+    const result = await updateCmsAdminMember(auth.config, auth.context, req.params.userId, {
+      password,
+      role,
+    });
+    if (!result.ok) {
+      return res.status(result.status).json({ ok: false, error: result.error });
+    }
+    return res.json({ ok: true, members: result.members });
+  }));
+
+  app.delete('/api/admin/users/:userId', asyncHandler(async (req, res) => {
+    if (!verifySameOriginOrXhr(req)) {
+      return res.status(403).json({ ok: false, error: 'Cross-site request rejected.' });
+    }
+    const clientIp = req.ip || 'unknown';
+    if (!checkRateLimit(`admin-users-write-${clientIp}`, 20)) {
+      return res.status(429).json({ ok: false, error: 'Too many user management requests. Please wait.' });
+    }
+    const auth = await verifySupabaseAdminRequest(req);
+    if (!auth.ok) {
+      return res.status(auth.status).json({ ok: false, error: auth.error });
+    }
+    const result = await deleteCmsAdminMember(auth.config, auth.context, req.params.userId);
+    if (!result.ok) {
+      return res.status(result.status).json({ ok: false, error: result.error });
+    }
+    return res.json({ ok: true, members: result.members });
   }));
 
   // --- Protected Blog CRUD ---
