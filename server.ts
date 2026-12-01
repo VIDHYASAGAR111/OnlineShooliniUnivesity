@@ -198,16 +198,20 @@ interface SupabaseLeadConfig {
   table: string;
 }
 
+function cleanEnvVar(raw?: string): string {
+  return (raw || '').trim().replace(/^["']|["']$/g, '');
+}
+
 function resolveSupabaseLeadConfig():
   | { ok: true; config: SupabaseLeadConfig }
   | { ok: false; reason: string } {
-  const rawUrl = (process.env.SUPABASE_URL || CENTRAL_LEADS_SUPABASE_URL).trim();
-  const rawKey = (
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.SUPABASE_ANON_KEY ||
-    ''
-  ).trim();
-  const rawTable = (process.env.SUPABASE_TABLE_NAME || 'leads').trim();
+  const rawUrl = cleanEnvVar(process.env.SUPABASE_URL) || CENTRAL_LEADS_SUPABASE_URL;
+  const serviceRole = cleanEnvVar(process.env.SUPABASE_SERVICE_ROLE_KEY);
+  const anonKey = cleanEnvVar(process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY);
+  const rawKey =
+    serviceRole ||
+    (anonKey && anonKey !== 'public-supabase-anon-placeholder' ? anonKey : '');
+  const rawTable = cleanEnvVar(process.env.SUPABASE_TABLE_NAME) || 'leads';
 
   if (!rawUrl || !rawKey) {
     return {
@@ -1255,7 +1259,8 @@ ${blogXml}
 
   app.get('/api/health', (_req, res) => {
     const cfg = resolveSupabaseLeadConfig();
-    res.json({ ok: true, ready: cfg.ok });
+    const srvCfg = getSupabaseServerConfig();
+    res.json({ ok: true, ready: cfg.ok, cmsReady: srvCfg.ok });
   });
 
   // --- Centralized Lead Capture Endpoint (All Forms & Blog CTAs) ---
@@ -1348,21 +1353,20 @@ ${blogXml}
         }
       }
 
-      let schema = await getTargetLeadTableSchema(config);
-      let payload: Record<string, string | number>;
-      if (schema) {
-        payload = buildMappedLeadPayload(schema.definition, lead, pageUrl);
-      } else {
-        payload = {
-          name: lead.name,
-          email: lead.email,
-          phone: lead.phone,
-          course: lead.course,
-          city: lead.state,
-          website_source: lead.university || UNIVERSITY_BRAND,
-          crm_status: 'new',
-        };
-      }
+      const minimalCorePayload: Record<string, string | number> = {
+        name: lead.name,
+        email: lead.email,
+        phone: lead.phone,
+        course: lead.course,
+        city: lead.state,
+        website_source: lead.university || UNIVERSITY_BRAND,
+        crm_status: 'new',
+      };
+
+      const schema = await getTargetLeadTableSchema(config);
+      const payload = schema
+        ? buildMappedLeadPayload(schema.definition, lead, pageUrl)
+        : minimalCorePayload;
 
       const tableName = schema?.table || config.table;
       let response = await fetchWithTimeout(
@@ -1379,7 +1383,8 @@ ${blogXml}
         }
       );
 
-      if ((response.status === 401 || response.status === 403) && !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      // If anon key is active, Prefer: return=representation can fail 401/403 (no SELECT RLS); retry with return=minimal
+      if ((response.status === 401 || response.status === 403) && !cleanEnvVar(process.env.SUPABASE_SERVICE_ROLE_KEY)) {
         response = await fetchWithTimeout(
           `${config.url}/rest/v1/${encodeURIComponent(tableName)}`,
           {
@@ -1391,6 +1396,26 @@ ${blogXml}
               Prefer: 'return=minimal',
             },
             body: JSON.stringify(payload),
+          }
+        );
+      }
+
+      // If schema cache or extra columns caused a 400/404, invalidate schema cache and retry with minimal core payload
+      if (!response.ok && response.status === 400 && schema) {
+        cachedLeadSchema = null;
+        response = await fetchWithTimeout(
+          `${config.url}/rest/v1/${encodeURIComponent(tableName)}`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              apikey: config.key,
+              Authorization: `Bearer ${config.key}`,
+              Prefer: cleanEnvVar(process.env.SUPABASE_SERVICE_ROLE_KEY)
+                ? 'return=representation'
+                : 'return=minimal',
+            },
+            body: JSON.stringify(minimalCorePayload),
           }
         );
       }
