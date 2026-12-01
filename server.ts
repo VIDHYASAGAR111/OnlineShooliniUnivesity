@@ -5,6 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import {
   ADMIN_SESSION_COOKIE_NAME,
+  buildSupabaseHeaders,
   checkShooliniSlugAvailable,
   completeSupabasePasswordRecovery,
   createCmsAdminMember,
@@ -271,11 +272,9 @@ async function getTargetLeadTableSchema(config: SupabaseLeadConfig) {
   }
   const schemaRes = await fetchWithTimeout(`${config.url}/rest/v1/`, {
     method: 'GET',
-    headers: {
-      apikey: config.key,
-      Authorization: `Bearer ${config.key}`,
+    headers: buildSupabaseHeaders(config.key, {
       Accept: 'application/openapi+json',
-    },
+    }),
   });
   if (!schemaRes.ok) return null;
   const spec = (await schemaRes.json().catch(() => null)) as {
@@ -1336,10 +1335,7 @@ ${blogXml}
         )}&select=id,created_at&limit=1`,
         {
           method: 'GET',
-          headers: {
-            apikey: config.key,
-            Authorization: `Bearer ${config.key}`,
-          },
+          headers: buildSupabaseHeaders(config.key),
         }
       );
       if (dupCheck.ok) {
@@ -1373,48 +1369,40 @@ ${blogXml}
         `${config.url}/rest/v1/${encodeURIComponent(tableName)}`,
         {
           method: 'POST',
-          headers: {
+          headers: buildSupabaseHeaders(config.key, {
             'Content-Type': 'application/json',
-            apikey: config.key,
-            Authorization: `Bearer ${config.key}`,
             Prefer: 'return=representation',
-          },
+          }),
           body: JSON.stringify(payload),
         }
       );
 
-      // If anon key is active, Prefer: return=representation can fail 401/403 (no SELECT RLS); retry with return=minimal
-      if ((response.status === 401 || response.status === 403) && !cleanEnvVar(process.env.SUPABASE_SERVICE_ROLE_KEY)) {
+      // If key lacks SELECT RLS (e.g., anon/publishable key), Prefer: return=representation fails 401/403; retry with return=minimal
+      if (response.status === 401 || response.status === 403) {
         response = await fetchWithTimeout(
           `${config.url}/rest/v1/${encodeURIComponent(tableName)}`,
           {
             method: 'POST',
-            headers: {
+            headers: buildSupabaseHeaders(config.key, {
               'Content-Type': 'application/json',
-              apikey: config.key,
-              Authorization: `Bearer ${config.key}`,
               Prefer: 'return=minimal',
-            },
+            }),
             body: JSON.stringify(payload),
           }
         );
       }
 
-      // If schema cache or extra columns caused a 400/404, invalidate schema cache and retry with minimal core payload
+      // If schema cache or extra columns caused a 400, invalidate schema cache and retry with minimal core payload
       if (!response.ok && response.status === 400 && schema) {
         cachedLeadSchema = null;
         response = await fetchWithTimeout(
           `${config.url}/rest/v1/${encodeURIComponent(tableName)}`,
           {
             method: 'POST',
-            headers: {
+            headers: buildSupabaseHeaders(config.key, {
               'Content-Type': 'application/json',
-              apikey: config.key,
-              Authorization: `Bearer ${config.key}`,
-              Prefer: cleanEnvVar(process.env.SUPABASE_SERVICE_ROLE_KEY)
-                ? 'return=representation'
-                : 'return=minimal',
-            },
+              Prefer: 'return=minimal',
+            }),
             body: JSON.stringify(minimalCorePayload),
           }
         );

@@ -174,6 +174,29 @@ export function getSupabaseServerConfig():
   };
 }
 
+export function isSupabaseJwtKey(key: string): boolean {
+  const trimmed = key.trim();
+  return trimmed.startsWith('eyJ') && trimmed.split('.').length === 3;
+}
+
+export function buildSupabaseHeaders(
+  apiKey: string,
+  extraHeaders: Record<string, string> = {},
+  userJwt?: string
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    apikey: apiKey,
+    ...extraHeaders,
+  };
+  const bearer = userJwt?.trim();
+  if (bearer) {
+    headers.Authorization = `Bearer ${bearer}`;
+  } else if (isSupabaseJwtKey(apiKey)) {
+    headers.Authorization = `Bearer ${apiKey}`;
+  }
+  return headers;
+}
+
 async function fetchWithTimeout(url: string, init: RequestInit, ms = 10000): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ms);
@@ -203,11 +226,9 @@ export async function getSupabaseSchemaCapabilities(
   try {
     const res = await fetchWithTimeout(`${cfg.origin}/rest/v1/`, {
       method: 'GET',
-      headers: {
-        apikey: cfg.serviceRoleKey,
-        Authorization: `Bearer ${cfg.serviceRoleKey}`,
+      headers: buildSupabaseHeaders(cfg.serviceRoleKey, {
         Accept: 'application/openapi+json',
-      },
+      }),
     });
     if (res.ok) {
       const json = (await res.json().catch(() => null)) as {
@@ -240,10 +261,7 @@ async function readCmsMetaJson<T>(
       `${cfg.origin}/storage/v1/object/${CMS_META_BUCKET}/${objectPath}`,
       {
         method: 'GET',
-        headers: {
-          apikey: cfg.serviceRoleKey,
-          Authorization: `Bearer ${cfg.serviceRoleKey}`,
-        },
+        headers: buildSupabaseHeaders(cfg.serviceRoleKey),
       }
     );
     if (!res.ok) return fallback;
@@ -266,12 +284,10 @@ async function writeCmsMetaJson<T>(
       `${cfg.origin}/storage/v1/object/${CMS_META_BUCKET}/${objectPath}`,
       {
         method: 'POST',
-        headers: {
-          apikey: cfg.serviceRoleKey,
-          Authorization: `Bearer ${cfg.serviceRoleKey}`,
+        headers: buildSupabaseHeaders(cfg.serviceRoleKey, {
           'Content-Type': 'application/json',
           'x-upsert': 'true',
-        },
+        }),
         body: bodyStr,
       }
     );
@@ -445,10 +461,7 @@ export async function getAdminRegistrationStatus(): Promise<{
     `${cfg.origin}/rest/v1/blog_admins?select=user_id&limit=1`,
     {
       method: 'GET',
-      headers: {
-        apikey: cfg.serviceRoleKey,
-        Authorization: `Bearer ${cfg.serviceRoleKey}`,
-      },
+      headers: buildSupabaseHeaders(cfg.serviceRoleKey),
     }
   );
   if (!res.ok) {
@@ -502,11 +515,9 @@ export async function registerFirstSupabaseAdmin(
 
     const signupRes = await fetchWithTimeout(`${cfg.origin}/auth/v1/admin/users`, {
       method: 'POST',
-      headers: {
-        apikey: cfg.serviceRoleKey,
-        Authorization: `Bearer ${cfg.serviceRoleKey}`,
+      headers: buildSupabaseHeaders(cfg.serviceRoleKey, {
         'Content-Type': 'application/json',
-      },
+      }),
       body: JSON.stringify({ email: cleanEmail, password, email_confirm: true }),
     });
     const userJson = (await signupRes.json().catch(() => null)) as { id?: string; msg?: string } | null;
@@ -520,11 +531,9 @@ export async function registerFirstSupabaseAdmin(
 
     const assignRes = await fetchWithTimeout(`${cfg.origin}/rest/v1/blog_admins`, {
       method: 'POST',
-      headers: {
-        apikey: cfg.serviceRoleKey,
-        Authorization: `Bearer ${cfg.serviceRoleKey}`,
+      headers: buildSupabaseHeaders(cfg.serviceRoleKey, {
         'Content-Type': 'application/json',
-      },
+      }),
       body: JSON.stringify({
         user_id: userJson.id,
         role: 'website_admin',
@@ -535,10 +544,7 @@ export async function registerFirstSupabaseAdmin(
     if (!assignRes.ok) {
       await fetchWithTimeout(`${cfg.origin}/auth/v1/admin/users/${encodeURIComponent(userJson.id)}`, {
         method: 'DELETE',
-        headers: {
-          apikey: cfg.serviceRoleKey,
-          Authorization: `Bearer ${cfg.serviceRoleKey}`,
-        },
+        headers: buildSupabaseHeaders(cfg.serviceRoleKey),
       }).catch(() => {});
       return {
         ok: false as const,
@@ -921,11 +927,9 @@ async function promoteDueScheduledPosts(
 
         const patchRes = await fetchWithTimeout(`${cfg.origin}/rest/v1/blog_posts?${filter}`, {
           method: 'PATCH',
-          headers: {
-            apikey: cfg.serviceRoleKey,
-            Authorization: `Bearer ${cfg.serviceRoleKey}`,
+          headers: buildSupabaseHeaders(cfg.serviceRoleKey, {
             'Content-Type': 'application/json',
-          },
+          }),
           body: JSON.stringify({
             status: 'published',
             published_at: meta.scheduledAt,
@@ -964,10 +968,7 @@ export async function fetchPublicShooliniBlogs(): Promise<
     `${cfg.origin}/rest/v1/blog_posts?website_id=eq.${PORTAL_WEBSITE_ID}&status=eq.published&order=published_at.desc.nullslast,created_at.desc`,
     {
       method: 'GET',
-      headers: {
-        apikey: cfg.serviceRoleKey,
-        Authorization: `Bearer ${cfg.serviceRoleKey}`,
-      },
+      headers: buildSupabaseHeaders(cfg.serviceRoleKey),
     }
   );
 
@@ -1023,10 +1024,7 @@ export async function checkShooliniSlugAvailable(
     `${cfg.origin}/rest/v1/blog_posts?website_id=eq.${PORTAL_WEBSITE_ID}&slug=eq.${encodeURIComponent(slug)}&select=id`,
     {
       method: 'GET',
-      headers: {
-        apikey: cfg.serviceRoleKey,
-        Authorization: `Bearer ${cfg.serviceRoleKey}`,
-      },
+      headers: buildSupabaseHeaders(cfg.serviceRoleKey),
     }
   );
   if (!res.ok) return true;
@@ -1555,11 +1553,9 @@ export async function listShooliniMedia(cfg: SupabaseServerConfig): Promise<Medi
   try {
     const listRes = await fetchWithTimeout(`${cfg.origin}/storage/v1/object/list/${BLOG_IMAGES_BUCKET}`, {
       method: 'POST',
-      headers: {
-        apikey: cfg.serviceRoleKey,
-        Authorization: `Bearer ${cfg.serviceRoleKey}`,
+      headers: buildSupabaseHeaders(cfg.serviceRoleKey, {
         'Content-Type': 'application/json',
-      },
+      }),
       body: JSON.stringify({ prefix: PORTAL_WEBSITE_ID, limit: 100 }),
     });
     if (listRes.ok) {
@@ -1653,12 +1649,10 @@ export async function uploadShooliniBlogImage(
     `${cfg.origin}/storage/v1/object/${BLOG_IMAGES_BUCKET}/${objectPath}`,
     {
       method: 'POST',
-      headers: {
-        apikey: cfg.serviceRoleKey,
-        Authorization: `Bearer ${cfg.serviceRoleKey}`,
+      headers: buildSupabaseHeaders(cfg.serviceRoleKey, {
         'Content-Type': mime,
         'x-upsert': 'true',
-      },
+      }),
       body: buffer,
     }
   );
@@ -1718,10 +1712,7 @@ export async function deleteShooliniMediaItem(
     const objectPath = target.url.slice(idx + prefix.length);
     await fetchWithTimeout(`${cfg.origin}/storage/v1/object/${BLOG_IMAGES_BUCKET}/${objectPath}`, {
       method: 'DELETE',
-      headers: {
-        apikey: cfg.serviceRoleKey,
-        Authorization: `Bearer ${cfg.serviceRoleKey}`,
-      },
+      headers: buildSupabaseHeaders(cfg.serviceRoleKey),
     }).catch(() => null);
   }
 
@@ -1793,10 +1784,7 @@ export async function listAdminLeads(
     `${cfg.origin}/rest/v1/leads?select=*${scopeFilter}&order=created_at.desc&limit=500`,
     {
       method: 'GET',
-      headers: {
-        apikey: cfg.serviceRoleKey,
-        Authorization: `Bearer ${cfg.serviceRoleKey}`,
-      },
+      headers: buildSupabaseHeaders(cfg.serviceRoleKey),
     }
   );
 
@@ -1870,11 +1858,9 @@ export async function updateAdminLeadStatus(
     `${cfg.origin}/rest/v1/leads?id=eq.${encodeURIComponent(leadId)}`,
     {
       method: 'PATCH',
-      headers: {
-        apikey: cfg.serviceRoleKey,
-        Authorization: `Bearer ${cfg.serviceRoleKey}`,
+      headers: buildSupabaseHeaders(cfg.serviceRoleKey, {
         'Content-Type': 'application/json',
-      },
+      }),
       body: JSON.stringify(patchBody),
     }
   );
@@ -1927,10 +1913,7 @@ async function fetchAuthUsersMap(
   const map = new Map<string, SupabaseAuthUserRow>();
   const res = await fetchWithTimeout(`${cfg.origin}/auth/v1/admin/users?page=1&per_page=200`, {
     method: 'GET',
-    headers: {
-      apikey: cfg.serviceRoleKey,
-      Authorization: `Bearer ${cfg.serviceRoleKey}`,
-    },
+    headers: buildSupabaseHeaders(cfg.serviceRoleKey),
   });
   if (!res.ok) return map;
   const json = (await res.json().catch(() => null)) as { users?: SupabaseAuthUserRow[] } | null;
@@ -1950,10 +1933,7 @@ async function resolveOrInitOwnerRecord(
     `${cfg.origin}/rest/v1/blog_admins?select=user_id,role,website_id`,
     {
       method: 'GET',
-      headers: {
-        apikey: cfg.serviceRoleKey,
-        Authorization: `Bearer ${cfg.serviceRoleKey}`,
-      },
+      headers: buildSupabaseHeaders(cfg.serviceRoleKey),
     }
   );
   if (!adminsRes.ok) return null;
@@ -2013,10 +1993,7 @@ export async function listCmsAdminMembers(
   const [adminsRes, usersMap, ownerRec] = await Promise.all([
     fetchWithTimeout(`${cfg.origin}/rest/v1/blog_admins?select=user_id,role,website_id`, {
       method: 'GET',
-      headers: {
-        apikey: cfg.serviceRoleKey,
-        Authorization: `Bearer ${cfg.serviceRoleKey}`,
-      },
+      headers: buildSupabaseHeaders(cfg.serviceRoleKey),
     }),
     fetchAuthUsersMap(cfg),
     resolveOrInitOwnerRecord(cfg),
@@ -2103,11 +2080,9 @@ export async function createCmsAdminMember(
       `${cfg.origin}/auth/v1/admin/users/${encodeURIComponent(targetUserId)}`,
       {
         method: 'PUT',
-        headers: {
-          apikey: cfg.serviceRoleKey,
-          Authorization: `Bearer ${cfg.serviceRoleKey}`,
+        headers: buildSupabaseHeaders(cfg.serviceRoleKey, {
           'Content-Type': 'application/json',
-        },
+        }),
         body: JSON.stringify({ password: payload.password, email_confirm: true }),
       }
     );
@@ -2117,11 +2092,9 @@ export async function createCmsAdminMember(
   } else {
     const createRes = await fetchWithTimeout(`${cfg.origin}/auth/v1/admin/users`, {
       method: 'POST',
-      headers: {
-        apikey: cfg.serviceRoleKey,
-        Authorization: `Bearer ${cfg.serviceRoleKey}`,
+      headers: buildSupabaseHeaders(cfg.serviceRoleKey, {
         'Content-Type': 'application/json',
-      },
+      }),
       body: JSON.stringify({
         email: cleanEmail,
         password: payload.password,
@@ -2147,10 +2120,7 @@ export async function createCmsAdminMember(
     `${cfg.origin}/rest/v1/blog_admins?user_id=eq.${encodeURIComponent(targetUserId)}&website_id=eq.${PORTAL_WEBSITE_ID}&select=user_id`,
     {
       method: 'GET',
-      headers: {
-        apikey: cfg.serviceRoleKey,
-        Authorization: `Bearer ${cfg.serviceRoleKey}`,
-      },
+      headers: buildSupabaseHeaders(cfg.serviceRoleKey),
     }
   );
   const existingRows = (await existingAdminRes.json().catch(() => [])) as Array<{ user_id: string }>;
@@ -2160,22 +2130,18 @@ export async function createCmsAdminMember(
       `${cfg.origin}/rest/v1/blog_admins?user_id=eq.${encodeURIComponent(targetUserId)}&website_id=eq.${PORTAL_WEBSITE_ID}`,
       {
         method: 'PATCH',
-        headers: {
-          apikey: cfg.serviceRoleKey,
-          Authorization: `Bearer ${cfg.serviceRoleKey}`,
+        headers: buildSupabaseHeaders(cfg.serviceRoleKey, {
           'Content-Type': 'application/json',
-        },
+        }),
         body: JSON.stringify({ role: targetRole }),
       }
     );
   } else {
     const insertRes = await fetchWithTimeout(`${cfg.origin}/rest/v1/blog_admins`, {
       method: 'POST',
-      headers: {
-        apikey: cfg.serviceRoleKey,
-        Authorization: `Bearer ${cfg.serviceRoleKey}`,
+      headers: buildSupabaseHeaders(cfg.serviceRoleKey, {
         'Content-Type': 'application/json',
-      },
+      }),
       body: JSON.stringify({
         user_id: targetUserId,
         role: targetRole,
@@ -2216,11 +2182,9 @@ export async function updateCmsAdminMember(
       `${cfg.origin}/auth/v1/admin/users/${encodeURIComponent(targetUserId)}`,
       {
         method: 'PUT',
-        headers: {
-          apikey: cfg.serviceRoleKey,
-          Authorization: `Bearer ${cfg.serviceRoleKey}`,
+        headers: buildSupabaseHeaders(cfg.serviceRoleKey, {
           'Content-Type': 'application/json',
-        },
+        }),
         body: JSON.stringify({ password: payload.password }),
       }
     );
@@ -2236,11 +2200,9 @@ export async function updateCmsAdminMember(
       `${cfg.origin}/rest/v1/blog_admins?user_id=eq.${encodeURIComponent(targetUserId)}&website_id=eq.${PORTAL_WEBSITE_ID}`,
       {
         method: 'PATCH',
-        headers: {
-          apikey: cfg.serviceRoleKey,
-          Authorization: `Bearer ${cfg.serviceRoleKey}`,
+        headers: buildSupabaseHeaders(cfg.serviceRoleKey, {
           'Content-Type': 'application/json',
-        },
+        }),
         body: JSON.stringify({ role: nextRole }),
       }
     );
@@ -2281,10 +2243,7 @@ export async function deleteCmsAdminMember(
     `${cfg.origin}/rest/v1/blog_admins?user_id=eq.${encodeURIComponent(targetUserId)}&website_id=eq.${PORTAL_WEBSITE_ID}`,
     {
       method: 'DELETE',
-      headers: {
-        apikey: cfg.serviceRoleKey,
-        Authorization: `Bearer ${cfg.serviceRoleKey}`,
-      },
+      headers: buildSupabaseHeaders(cfg.serviceRoleKey),
     }
   );
   if (!delRes.ok) {
