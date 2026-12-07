@@ -42,6 +42,8 @@ export function CoursesSection({
                     <img
                       src={course.image}
                       alt={`${course.title} (${course.acronym}) online degree at Shoolini University`}
+                      width={720}
+                      height={402}
                       loading="lazy"
                       decoding="async"
                       referrerPolicy="no-referrer"

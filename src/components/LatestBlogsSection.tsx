@@ -122,6 +122,8 @@ export function LatestBlogsSection({
                         <img
                           src={post.image}
                           alt={post.imageAlt || post.title}
+                          width={800}
+                          height={800}
                           loading="lazy"
                           decoding="async"
                           referrerPolicy="no-referrer"

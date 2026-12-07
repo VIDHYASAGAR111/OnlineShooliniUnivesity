@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'url';
 import {
   ADMIN_SESSION_COOKIE_NAME,
@@ -21,6 +22,7 @@ import {
   getSupabaseSchemaCapabilities,
   getSupabaseServerConfig,
   isCmsOwner,
+  isSiteAdminRole,
   listAdminLeads,
   listAdminShooliniBlogs,
   listCmsAdminMembers,
@@ -153,6 +155,32 @@ const SSR_PATH_TITLES: Record<string, string> = {
     'Terms & Copyright Attribution | Shoolini University Online',
 };
 
+function isTrustedRequestHost(rawHost: string): boolean {
+  if (!SAFE_HOST_RE.test(rawHost)) return false;
+  const hostname = rawHost.split(':')[0].toLowerCase();
+  if (
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === 'onlineshoolini.in' ||
+    hostname === 'www.onlineshoolini.in' ||
+    hostname.endsWith('.onrender.com') ||
+    hostname.endsWith('.run.app') ||
+    hostname.endsWith('.usercontent.goog')
+  ) {
+    return true;
+  }
+  const configuredHosts = [process.env.SITE_URL, process.env.APP_URL]
+    .map((v) => {
+      try {
+        return v ? new URL(v).hostname.toLowerCase() : '';
+      } catch {
+        return '';
+      }
+    })
+    .filter(Boolean);
+  return configuredHosts.includes(hostname);
+}
+
 function resolveBaseUrl(req: express.Request): string {
   const siteUrl = (process.env.SITE_URL || '').trim().replace(/\/+$/, '');
   if (siteUrl && /^https?:\/\//i.test(siteUrl)) {
@@ -160,14 +188,143 @@ function resolveBaseUrl(req: express.Request): string {
   }
   const proto = isRequestHttps(req) ? 'https' : 'http';
   const rawHost = (req.get('host') || '').trim();
-  if (rawHost && SAFE_HOST_RE.test(rawHost)) {
+  if (rawHost && isTrustedRequestHost(rawHost)) {
     return `${proto}://${rawHost}`;
   }
   const appUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
   if (appUrl && /^https?:\/\//i.test(appUrl)) {
     return appUrl;
   }
-  return '';
+  return 'https://onlineshoolini.in';
+}
+
+const COMPRESSIBLE_CONTENT_TYPE_RE =
+  /^(?:text\/|application\/(?:javascript|x-javascript|json|xml|manifest\+json|ld\+json)|image\/svg\+xml)/i;
+
+function compressionMiddleware(): express.RequestHandler {
+  return (req, res, next) => {
+    if (req.method === 'HEAD' || req.method === 'OPTIONS') {
+      return next();
+    }
+    const acceptEncoding = String(req.headers['accept-encoding'] || '').toLowerCase();
+    const encoding: 'br' | 'gzip' | null = acceptEncoding.includes('br')
+      ? 'br'
+      : acceptEncoding.includes('gzip')
+        ? 'gzip'
+        : null;
+    if (!encoding) return next();
+
+    const varyHeader = res.getHeader('Vary');
+    if (!varyHeader) {
+      res.setHeader('Vary', 'Accept-Encoding');
+    } else if (!String(varyHeader).toLowerCase().includes('accept-encoding')) {
+      res.setHeader('Vary', `${varyHeader}, Accept-Encoding`);
+    }
+
+    let compressor: zlib.BrotliCompress | zlib.Gzip | null = null;
+    let decided = false;
+
+    const origWriteHead = res.writeHead.bind(res);
+    const origWrite = res.write.bind(res);
+    const origEnd = res.end.bind(res);
+
+    const setupCompressor = () => {
+      if (decided) return;
+      decided = true;
+      const contentType = String(res.getHeader('Content-Type') || '');
+      const alreadyEncoded = Boolean(res.getHeader('Content-Encoding'));
+      const contentLength = Number(res.getHeader('Content-Length') || 0);
+      const shouldCompress =
+        res.statusCode !== 204 &&
+        res.statusCode !== 304 &&
+        !alreadyEncoded &&
+        COMPRESSIBLE_CONTENT_TYPE_RE.test(contentType) &&
+        (!contentLength || contentLength >= 1024);
+
+      if (!shouldCompress) return;
+
+      res.removeHeader('Content-Length');
+      res.setHeader('Content-Encoding', encoding);
+      compressor =
+        encoding === 'br'
+          ? zlib.createBrotliCompress({
+              params: {
+                [zlib.constants.BROTLI_PARAM_QUALITY]: 4,
+              },
+            })
+          : zlib.createGzip({ level: 6 });
+
+      compressor.on('data', (chunk: Buffer) => {
+        origWrite(chunk);
+      });
+      compressor.on('end', () => {
+        origEnd();
+      });
+    };
+
+    res.writeHead = function (
+      statusCode: number,
+      statusMessageOrHeaders?: string | express.Response | Record<string, unknown>,
+      maybeHeaders?: Record<string, unknown>
+    ) {
+      if (typeof statusMessageOrHeaders === 'object' && statusMessageOrHeaders !== null) {
+        for (const [k, v] of Object.entries(statusMessageOrHeaders)) {
+          if (v !== undefined) res.setHeader(k, v as string | number | readonly string[]);
+        }
+      } else if (typeof maybeHeaders === 'object' && maybeHeaders !== null) {
+        for (const [k, v] of Object.entries(maybeHeaders)) {
+          if (v !== undefined) res.setHeader(k, v as string | number | readonly string[]);
+        }
+      }
+      setupCompressor();
+      if (typeof statusMessageOrHeaders === 'string') {
+        return origWriteHead(statusCode, statusMessageOrHeaders);
+      }
+      return origWriteHead(statusCode);
+    } as typeof res.writeHead;
+
+    res.write = function (
+      chunk: unknown,
+      encodingOrCb?: BufferEncoding | ((error: Error | null | undefined) => void),
+      cb?: (error: Error | null | undefined) => void
+    ): boolean {
+      setupCompressor();
+      if (!compressor) {
+        return origWrite(chunk as string | Buffer, encodingOrCb as BufferEncoding, cb);
+      }
+      if (typeof encodingOrCb === 'function') {
+        return compressor.write(chunk as string | Buffer, encodingOrCb);
+      }
+      return compressor.write(chunk as string | Buffer, encodingOrCb as BufferEncoding, cb);
+    } as typeof res.write;
+
+    res.end = function (
+      chunk?: unknown,
+      encodingOrCb?: BufferEncoding | (() => void),
+      cb?: () => void
+    ) {
+      setupCompressor();
+      if (!compressor) {
+        return origEnd(chunk as string | Buffer, encodingOrCb as BufferEncoding, cb);
+      }
+      if (typeof chunk === 'function') {
+        compressor.end(chunk);
+        return res;
+      }
+      if (chunk !== undefined) {
+        if (typeof encodingOrCb === 'function') {
+          compressor.end(chunk as string | Buffer, encodingOrCb);
+          return res;
+        }
+        compressor.end(chunk as string | Buffer, encodingOrCb as BufferEncoding, cb);
+        return res;
+      }
+      compressor.end();
+      return res;
+    } as typeof res.end;
+
+    next();
+  };
 }
 
 const RATE_WINDOW_MS = 10 * 60 * 1000;
@@ -356,6 +513,7 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
+  app.use(compressionMiddleware());
 
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -363,10 +521,13 @@ async function startServer() {
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    if (req.path.startsWith('/api/admin/') || req.path.startsWith('/api/blog-admin/')) {
+      res.setHeader('Cache-Control', 'no-store');
+    }
     if (process.env.NODE_ENV === 'production') {
       res.setHeader(
         'Content-Security-Policy',
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co https://*.supabase.in; object-src 'none'; base-uri 'self'; form-action 'self'"
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co https://*.supabase.in; object-src 'none'; base-uri 'self'; form-action 'self'"
       );
     }
     if (isRequestHttps(req)) {
@@ -377,6 +538,13 @@ async function startServer() {
 
   // Featured image / Media Library upload route (7mb limit before 256kb global JSON parser)
   app.post('/api/blog-images', express.json({ limit: '7mb' }), asyncHandler(async (req, res) => {
+    const clientIp = req.ip || 'unknown';
+    if (!checkRateLimit(`upload-${clientIp}`, 30)) {
+      return res.status(429).json({
+        ok: false,
+        error: 'Too many image upload requests. Please wait a few minutes.',
+      });
+    }
     const auth = await verifySupabaseAdminRequest(req);
     if (!auth.ok) {
       return res.status(auth.status).json({ ok: false, error: auth.error });
@@ -431,13 +599,13 @@ async function startServer() {
       'Disallow: /assets/aistudio/',
       ...(baseUrl ? [`Sitemap: ${baseUrl}/sitemap.xml`] : []),
     ];
+    res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
     res.type('text/plain').send(`${lines.join('\n')}\n`);
   });
 
   app.get('/sitemap.xml', asyncHandler(async (req, res) => {
     const baseUrl = resolveBaseUrl(req);
     const staticRoutes = [
-      '/',
       '/shoolini-university-online',
       '/shoolini-university-online/programme',
       '/shoolini-university-online/approvals',
@@ -447,20 +615,22 @@ async function startServer() {
       '/shoolini-university-online/why-us',
       '/blogs',
     ];
-    const pubRes = await fetchPublicShooliniBlogs();
+    const [pubRes, categories] = await Promise.all([
+      fetchPublicShooliniBlogs(),
+      listShooliniCategories(),
+    ]);
     const indexableBlogs = pubRes.ok
       ? pubRes.posts.filter(
           (p) => p.status === 'published' && p.robots === 'index, follow'
         )
       : [];
-    const categories = await listShooliniCategories();
 
     const staticXml = staticRoutes
       .map(
         (route, idx) => `  <url>
     <loc>${escapeHtml(`${baseUrl}${route}`)}</loc>
     <changefreq>weekly</changefreq>
-    <priority>${idx <= 1 ? '1.0' : '0.8'}</priority>
+    <priority>${idx === 0 ? '1.0' : '0.8'}</priority>
   </url>`
       )
       .join('\n');
@@ -476,14 +646,17 @@ async function startServer() {
       .join('\n');
 
     const blogXml = indexableBlogs
-      .map(
-        (post) => `  <url>
-    <loc>${escapeHtml(`${baseUrl}/blogs/${post.id}`)}</loc>
-    <lastmod>${escapeHtml(post.updatedAt || post.publishedAt || post.createdAt)}</lastmod>
+      .map((post) => {
+        const rawDate = (post.updatedAt || post.publishedAt || post.createdAt || '').slice(0, 10);
+        const lastmodLine = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+          ? `\n    <lastmod>${escapeHtml(rawDate)}</lastmod>`
+          : '';
+        return `  <url>
+    <loc>${escapeHtml(`${baseUrl}/blogs/${post.id}`)}</loc>${lastmodLine}
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
-  </url>`
-      )
+  </url>`;
+      })
       .join('\n');
 
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -492,6 +665,7 @@ ${staticXml}
 ${catXml}
 ${blogXml}
 </urlset>`;
+    res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
     res.type('application/xml').send(xml);
   }));
 
@@ -519,6 +693,7 @@ ${blogXml}
           p.keywords.some((k) => k.toLowerCase().includes(search))
       );
     }
+    res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
     return res.json({ ok: true, websiteId: PORTAL_WEBSITE_ID, posts });
   }));
 
@@ -527,16 +702,19 @@ ${blogXml}
     if (!post) {
       return res.status(404).json({ ok: false, error: 'Published article not found.' });
     }
+    res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
     return res.json({ ok: true, post });
   }));
 
   app.get('/api/blog-categories', asyncHandler(async (_req, res) => {
     const categories = await listShooliniCategories();
+    res.setHeader('Cache-Control', 'public, max-age=120, stale-while-revalidate=600');
     return res.json({ ok: true, categories });
   }));
 
   app.get('/api/cms-settings/public', asyncHandler(async (_req, res) => {
     const settings = await getShooliniCmsSettings();
+    res.setHeader('Cache-Control', 'public, max-age=120, stale-while-revalidate=600');
     return res.json({ ok: true, settings });
   }));
 
@@ -547,6 +725,9 @@ ${blogXml}
   }));
 
   app.post('/api/blog-admin/register-first', asyncHandler(async (req, res) => {
+    if (!verifySameOriginOrXhr(req)) {
+      return res.status(403).json({ ok: false, error: 'Cross-site request rejected.' });
+    }
     const clientIp = req.ip || 'unknown';
     if (!checkRateLimit(`regfirst-${clientIp}`, 6)) {
       return res.status(429).json({
@@ -578,6 +759,9 @@ ${blogXml}
   }));
 
   app.post('/api/blog-admin/login', asyncHandler(async (req, res) => {
+    if (!verifySameOriginOrXhr(req)) {
+      return res.status(403).json({ ok: false, error: 'Cross-site login request rejected.' });
+    }
     const clientIp = req.ip || 'unknown';
     if (!checkRateLimit(`admin-${clientIp}`, 15)) {
       return res.status(429).json({
@@ -617,6 +801,9 @@ ${blogXml}
   });
 
   app.post('/api/blog-admin/reset-password', asyncHandler(async (req, res) => {
+    if (!verifySameOriginOrXhr(req)) {
+      return res.status(403).json({ ok: false, error: 'Cross-site request rejected.' });
+    }
     const clientIp = req.ip || 'unknown';
     if (!checkRateLimit(`reset-${clientIp}`, 6)) {
       return res.status(429).json({ ok: false, error: 'Too many reset requests. Please wait.' });
@@ -1015,6 +1202,9 @@ ${blogXml}
   app.delete('/api/admin/categories/:id', asyncHandler(async (req, res) => {
     const auth = await verifySupabaseAdminRequest(req);
     if (!auth.ok) return res.status(auth.status).json({ ok: false, error: auth.error });
+    if (!isSiteAdminRole(auth.context.role)) {
+      return res.status(403).json({ ok: false, error: 'Site administrator privileges required to delete categories.' });
+    }
     const categories = await listShooliniCategories(auth.config);
     if (categories.length <= 1) {
       return res.status(400).json({ ok: false, error: 'At least one category must remain active.' });
@@ -1098,6 +1288,9 @@ ${blogXml}
   app.delete('/api/admin/authors/:id', asyncHandler(async (req, res) => {
     const auth = await verifySupabaseAdminRequest(req);
     if (!auth.ok) return res.status(auth.status).json({ ok: false, error: auth.error });
+    if (!isSiteAdminRole(auth.context.role)) {
+      return res.status(403).json({ ok: false, error: 'Site administrator privileges required to delete authors.' });
+    }
     const authors = await listShooliniAuthors(auth.config);
     if (authors.length <= 1) {
       return res.status(400).json({ ok: false, error: 'At least one author profile must remain.' });
@@ -1128,6 +1321,9 @@ ${blogXml}
   app.delete('/api/admin/media/:id', asyncHandler(async (req, res) => {
     const auth = await verifySupabaseAdminRequest(req);
     if (!auth.ok) return res.status(auth.status).json({ ok: false, error: auth.error });
+    if (!isSiteAdminRole(auth.context.role)) {
+      return res.status(403).json({ ok: false, error: 'Site administrator privileges required to delete media.' });
+    }
     const deleted = await deleteShooliniMediaItem(auth.config, req.params.id);
     if (!deleted.ok) return res.status(400).json({ ok: false, error: deleted.error });
     return res.json({ ok: true, items: deleted.items });
@@ -1144,6 +1340,9 @@ ${blogXml}
   app.put('/api/admin/settings', asyncHandler(async (req, res) => {
     const auth = await verifySupabaseAdminRequest(req);
     if (!auth.ok) return res.status(auth.status).json({ ok: false, error: auth.error });
+    if (!isSiteAdminRole(auth.context.role)) {
+      return res.status(403).json({ ok: false, error: 'Only website administrators can update portal settings.' });
+    }
     const body = (req.body || {}) as Record<string, unknown>;
     const saved = await saveShooliniCmsSettings(auth.config, {
       universityName: sanitizeText(String(body.universityName || UNIVERSITY_BRAND), 90),
@@ -1161,6 +1360,9 @@ ${blogXml}
   app.get('/api/admin/supabase-status', asyncHandler(async (req, res) => {
     const auth = await verifySupabaseAdminRequest(req);
     if (!auth.ok) return res.status(auth.status).json({ ok: false, error: auth.error });
+    if (!isSiteAdminRole(auth.context.role)) {
+      return res.status(403).json({ ok: false, error: 'Only website administrators can inspect database schema.' });
+    }
     const caps = await getSupabaseSchemaCapabilities(auth.config);
     const migrationPath = path.resolve(__dirname, 'supabase_migration.sql');
     const migrationSql = fs.existsSync(migrationPath)
@@ -1210,6 +1412,9 @@ ${blogXml}
   app.get('/api/admin/leads/export.csv', asyncHandler(async (req, res) => {
     const auth = await verifySupabaseAdminRequest(req);
     if (!auth.ok) return res.status(auth.status).json({ ok: false, error: auth.error });
+    if (!isSiteAdminRole(auth.context.role)) {
+      return res.status(403).json({ ok: false, error: 'Only website administrators can export student leads.' });
+    }
     const leadsRes = await listAdminLeads(auth.config, auth.context);
     if (!leadsRes.ok) return res.status(leadsRes.status).json({ ok: false, error: leadsRes.error });
 
@@ -1475,13 +1680,61 @@ ${blogXml}
   } else {
     const distPath = path.resolve(__dirname, 'dist');
     const assetsPath = path.join(distPath, 'assets');
+    const srcAssetsPath = path.join(distPath, 'src', 'assets');
     const indexHtmlPath = path.join(distPath, 'index.html');
     const cachedHtml = fs.existsSync(indexHtmlPath) ? fs.readFileSync(indexHtmlPath, 'utf-8') : '';
+
+    // Automatic WebP content negotiation for optimized local campus/course JPGs
+    app.get('/src/assets/images/:file', (req, res, next) => {
+      const file = req.params.file || '';
+      if (!file.endsWith('.jpg') || !/^[a-zA-Z0-9._-]+$/.test(file)) {
+        return next();
+      }
+      const accept = String(req.headers.accept || '').toLowerCase();
+      if (accept.includes('image/webp')) {
+        const webpPath = path.join(srcAssetsPath, 'images', file.replace(/\.jpg$/i, '.webp'));
+        if (fs.existsSync(webpPath)) {
+          res.setHeader('Vary', 'Accept');
+          res.setHeader('Cache-Control', 'public, max-age=2592000, stale-while-revalidate=86400');
+          return res.type('image/webp').sendFile(webpPath);
+        }
+      }
+      res.setHeader('Vary', 'Accept');
+      return next();
+    });
 
     if (fs.existsSync(assetsPath)) {
       app.use('/assets', express.static(assetsPath, { index: false, maxAge: '365d', immutable: true }));
     }
-    app.use(express.static(distPath, { index: false, maxAge: '7d' }));
+    if (fs.existsSync(srcAssetsPath)) {
+      app.use('/src/assets', express.static(srcAssetsPath, { index: false, maxAge: '30d' }));
+    }
+    app.use(express.static(distPath, { index: false, maxAge: '30d' }));
+
+    const injectCanonicalAndOgUrl = (html: string, canonicalUrl: string): string => {
+      let out = html;
+      const safeCanonical = escapeHtml(canonicalUrl);
+      if (/<link\s+rel="canonical"[^>]*>/i.test(out)) {
+        out = out.replace(
+          /<link\s+rel="canonical"[^>]*>/i,
+          `<link rel="canonical" href="${safeCanonical}" />`
+        );
+      } else {
+        out = out.replace('</head>', `  <link rel="canonical" href="${safeCanonical}" />\n  </head>`);
+      }
+      if (/<meta\s+property="og:url"[^>]*>/i.test(out)) {
+        out = out.replace(
+          /<meta\s+property="og:url"[^>]*>/i,
+          `<meta property="og:url" content="${safeCanonical}" />`
+        );
+      } else {
+        out = out.replace(
+          '</head>',
+          `  <meta property="og:url" content="${safeCanonical}" />\n  </head>`
+        );
+      }
+      return out;
+    };
 
     app.get('*', asyncHandler(async (req, res) => {
       if (!cachedHtml) {
@@ -1491,16 +1744,14 @@ ${blogXml}
       const reqPath = SAFE_PATH_RE.test(req.path) ? req.path.replace(/\/+$/, '') : '';
       const isAdminRoute = reqPath === '/admin' || reqPath.startsWith('/admin/');
       const baseUrl = resolveBaseUrl(req);
-      if (!baseUrl) {
-        res.setHeader('Cache-Control', 'no-cache');
-        return res.type('html').send(cachedHtml);
-      }
 
       if (isAdminRoute) {
-        const noindexHtml = cachedHtml.replace(
-          /<meta\s+name="robots"[\s\S]*?\/>/,
-          '<meta name="robots" content="noindex, nofollow" />'
-        );
+        const noindexHtml = cachedHtml
+          .replace(
+            /<meta\s+name="robots"[\s\S]*?\/>/,
+            '<meta name="robots" content="noindex, nofollow" />'
+          )
+          .replace(/<link\s+rel="canonical"[^>]*>\s*/i, '');
         res.setHeader('Cache-Control', 'no-store');
         return res.type('html').send(noindexHtml);
       }
@@ -1521,11 +1772,11 @@ ${blogXml}
         ? decodeURIComponent(canonicalPath.slice('/blogs/category/'.length))
         : '';
 
-      const blogLookup = blogSlug
-        ? await resolvePublicBlogForSsr(blogSlug)
-        : { post: null, available: true };
+      const [blogLookup, categoriesList] = await Promise.all([
+        blogSlug ? resolvePublicBlogForSsr(blogSlug) : Promise.resolve({ post: null, available: true }),
+        categorySlug ? listShooliniCategories() : Promise.resolve([]),
+      ]);
       const matchedBlog = blogLookup.post;
-      const categoriesList = categorySlug ? await listShooliniCategories() : [];
       const matchedCategory = categorySlug
         ? categoriesList.find((c) => c.slug === categorySlug) || null
         : null;
@@ -1537,10 +1788,13 @@ ${blogXml}
       }
 
       let hydratedHtml = cachedHtml
+        .replaceAll('https://onlineshoolini.in/shoolini-university-online', `${baseUrl}/shoolini-university-online`)
+        .replaceAll('https://onlineshoolini.in/og-shoolini-online.png', `${baseUrl}/og-shoolini-online.png`)
         .replaceAll('"/og-shoolini-online.png"', `"${baseUrl}/og-shoolini-online.png"`)
+        .replaceAll('https://onlineshoolini.in/icon-512x512.png', `${baseUrl}/icon-512x512.png`)
         .replace(
           '"logo": "/icon-512x512.png"',
-          `"url": "${canonicalUrl}",\n            "logo": "${baseUrl}/icon-512x512.png"`
+          `"url": "${escapeHtml(canonicalUrl)}",\n            "logo": "${baseUrl}/icon-512x512.png"`
         );
 
       let responseStatus = 200;
@@ -1662,8 +1916,9 @@ ${blogXml}
           .replaceAll(`content="${baseUrl}/og-shoolini-online.png"`, `content="${safeBlogImg}"`)
           .replace(
             '</head>',
-            `  <link rel="canonical" href="${canonicalUrl}" />\n    <meta property="og:url" content="${canonicalUrl}" />\n    <script id="shoolini-blog-jsonld" type="application/ld+json">${blogSchema}</script>\n  </head>`
+            `  <script id="shoolini-blog-jsonld" type="application/ld+json">${blogSchema}</script>\n  </head>`
           );
+        hydratedHtml = injectCanonicalAndOgUrl(hydratedHtml, canonicalUrl);
       } else if (blogSlug && blogLookup.available) {
         responseStatus = 404;
         const notFoundTitle = escapeHtml('Article Not Found | Shoolini University Online');
@@ -1673,10 +1928,7 @@ ${blogXml}
             /<meta\s+name="robots"[\s\S]*?\/>/,
             '<meta name="robots" content="noindex, nofollow" />'
           )
-          .replace(
-            '</head>',
-            `  <link rel="canonical" href="${canonicalUrl}" />\n  </head>`
-          );
+          .replace(/<link\s+rel="canonical"[^>]*>\s*/i, '');
       } else if (matchedCategory) {
         const catTitle = escapeHtml(
           matchedCategory.seoTitle || `${matchedCategory.name} | Shoolini University Online`
@@ -1707,11 +1959,8 @@ ${blogXml}
           .replace(
             /<meta\s+name="twitter:description"[\s\S]*?\/>/,
             `<meta name="twitter:description" content="${catDesc}" />`
-          )
-          .replace(
-            '</head>',
-            `  <link rel="canonical" href="${canonicalUrl}" />\n    <meta property="og:url" content="${canonicalUrl}" />\n  </head>`
           );
+        hydratedHtml = injectCanonicalAndOgUrl(hydratedHtml, canonicalUrl);
       } else {
         const ssrTitle = SSR_PATH_TITLES[canonicalPath];
         if (ssrTitle) {
@@ -1726,10 +1975,7 @@ ${blogXml}
               /<meta\s+name="twitter:title"[\s\S]*?\/>/,
               `<meta name="twitter:title" content="${safeTitle}" />`
             );
-          hydratedHtml = hydratedHtml.replace(
-            '</head>',
-            `  <link rel="canonical" href="${canonicalUrl}" />\n    <meta property="og:url" content="${canonicalUrl}" />\n  </head>`
-          );
+          hydratedHtml = injectCanonicalAndOgUrl(hydratedHtml, canonicalUrl);
         } else {
           responseStatus = 404;
           const notFoundTitle = escapeHtml('Page Not Found | Shoolini University Online');
@@ -1738,7 +1984,8 @@ ${blogXml}
             .replace(
               /<meta\s+name="robots"[\s\S]*?\/>/,
               '<meta name="robots" content="noindex, nofollow" />'
-            );
+            )
+            .replace(/<link\s+rel="canonical"[^>]*>\s*/i, '');
         }
       }
 

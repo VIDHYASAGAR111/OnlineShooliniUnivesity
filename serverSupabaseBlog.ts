@@ -1,5 +1,6 @@
 import {
   BLOG_DEFAULT_IMAGES,
+  BLOG_POSTS,
   type BlogAuthor,
   type BlogCategory,
   type BlogFaqItem,
@@ -804,6 +805,10 @@ export function parseCookieValue(
   return '';
 }
 
+export function isSiteAdminRole(role: string): boolean {
+  return role === 'master_admin' || role === 'website_admin' || role === 'admin';
+}
+
 export function verifySameOriginOrXhr(req: {
   method?: string;
   headers: Record<string, string | string[] | undefined>;
@@ -811,6 +816,13 @@ export function verifySameOriginOrXhr(req: {
   const method = (req.method || 'GET').toUpperCase();
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
     return true;
+  }
+  const secFetchSiteRaw = req.headers['sec-fetch-site'];
+  const secFetchSite = (Array.isArray(secFetchSiteRaw) ? secFetchSiteRaw[0] : secFetchSiteRaw || '')
+    .trim()
+    .toLowerCase();
+  if (secFetchSite === 'cross-site') {
+    return false;
   }
   const hostRaw = req.headers.host;
   const host = (Array.isArray(hostRaw) ? hostRaw[0] : hostRaw || '').trim().toLowerCase();
@@ -907,6 +919,25 @@ export async function verifySupabaseAdminRequest(req: {
   return verifySupabaseAdminBearer(`Bearer ${cookieToken}`);
 }
 
+// --- In-Memory TTL Cache for High-Speed Public Reads & SSR ---
+
+const PUBLIC_BLOG_CACHE_TTL_MS = 60_000;
+const PUBLIC_TAXONOMY_CACHE_TTL_MS = 120_000;
+
+let cachedPublicBlogs: { posts: BlogPost[]; expiresAt: number } | null = null;
+let inflightPublicBlogs: Promise<{ ok: true; posts: BlogPost[] } | { ok: false; error: string }> | null =
+  null;
+let cachedCategories: { items: BlogCategory[]; expiresAt: number } | null = null;
+let cachedAuthors: { items: BlogAuthor[]; expiresAt: number } | null = null;
+let cachedSettings: { data: CmsSettings; expiresAt: number } | null = null;
+
+export function invalidatePublicBlogCaches(): void {
+  cachedPublicBlogs = null;
+  cachedCategories = null;
+  cachedAuthors = null;
+  cachedSettings = null;
+}
+
 // --- Scheduled Publishing Promotion ---
 
 async function promoteDueScheduledPosts(
@@ -946,6 +977,7 @@ async function promoteDueScheduledPosts(
 
   if (changed) {
     await writeCmsMetaJson(cfg, 'post-meta.json', nextMeta);
+    invalidatePublicBlogCaches();
   }
   return nextMeta;
 }
@@ -956,40 +988,66 @@ export async function fetchPublicShooliniBlogs(): Promise<
   | { ok: true; posts: BlogPost[] }
   | { ok: false; error: string }
 > {
-  const cfgRes = getSupabaseServerConfig();
-  if (!cfgRes.ok) return { ok: false, error: cfgRes.error };
-  const cfg = cfgRes.config;
-
-  const rawMeta = await readCmsMetaJson<Record<string, PostMetaEntry>>(cfg, 'post-meta.json', {});
-  const metaMap = await promoteDueScheduledPosts(cfg, rawMeta);
-  const authors = await listShooliniAuthorsInternal(cfg);
-
-  const res = await fetchWithTimeout(
-    `${cfg.origin}/rest/v1/blog_posts?website_id=eq.${PORTAL_WEBSITE_ID}&status=eq.published&order=published_at.desc.nullslast,created_at.desc`,
-    {
-      method: 'GET',
-      headers: buildSupabaseHeaders(cfg.serviceRoleKey),
-    }
-  );
-
-  if (!res.ok) {
-    return { ok: false, error: 'Failed to load published blogs.' };
+  if (cachedPublicBlogs && cachedPublicBlogs.expiresAt > Date.now()) {
+    return { ok: true, posts: cachedPublicBlogs.posts };
+  }
+  if (inflightPublicBlogs) {
+    return inflightPublicBlogs;
   }
 
-  const rows = (await res.json().catch(() => [])) as SupabaseBlogRow[];
-  const nowMs = Date.now();
-  const visibleRows = (Array.isArray(rows) ? rows : []).filter((row) => {
-    if (row.status !== 'published') return false;
-    if (row.published_at && Date.parse(row.published_at) > nowMs + 60_000) return false;
-    const m = metaMap[row.id] || metaMap[row.slug];
-    if (m?.workflowStatus && m.workflowStatus !== 'published') return false;
-    return true;
-  });
+  inflightPublicBlogs = (async () => {
+    try {
+      const cfgRes = getSupabaseServerConfig();
+      if (!cfgRes.ok) {
+        return { ok: true as const, posts: BLOG_POSTS };
+      }
+      const cfg = cfgRes.config;
 
-  return {
-    ok: true,
-    posts: visibleRows.map((row) => mapRowToBlogPost(row, metaMap, authors)),
-  };
+      const [rawMeta, authors, res] = await Promise.all([
+        readCmsMetaJson<Record<string, PostMetaEntry>>(cfg, 'post-meta.json', {}),
+        listShooliniAuthorsInternal(cfg),
+        fetchWithTimeout(
+          `${cfg.origin}/rest/v1/blog_posts?website_id=eq.${PORTAL_WEBSITE_ID}&status=eq.published&order=published_at.desc.nullslast,created_at.desc`,
+          {
+            method: 'GET',
+            headers: buildSupabaseHeaders(cfg.serviceRoleKey),
+          }
+        ),
+      ]);
+
+      const metaMap = await promoteDueScheduledPosts(cfg, rawMeta);
+
+      if (!res.ok) {
+        return { ok: false as const, error: 'Failed to load published blogs.' };
+      }
+
+      const rows = (await res.json().catch(() => [])) as SupabaseBlogRow[];
+      const nowMs = Date.now();
+      const visibleRows = (Array.isArray(rows) ? rows : []).filter((row) => {
+        if (row.status !== 'published') return false;
+        if (row.published_at && Date.parse(row.published_at) > nowMs + 60_000) return false;
+        const m = metaMap[row.id] || metaMap[row.slug];
+        if (m?.workflowStatus && m.workflowStatus !== 'published') return false;
+        return true;
+      });
+
+      const posts = visibleRows.map((row) => mapRowToBlogPost(row, metaMap, authors));
+      cachedPublicBlogs = {
+        posts,
+        expiresAt: Date.now() + PUBLIC_BLOG_CACHE_TTL_MS,
+      };
+      return {
+        ok: true as const,
+        posts,
+      };
+    } catch {
+      return { ok: false as const, error: 'Failed to load published blogs.' };
+    } finally {
+      inflightPublicBlogs = null;
+    }
+  })();
+
+  return inflightPublicBlogs;
 }
 
 export async function fetchPublicShooliniBlogBySlug(slug: string): Promise<BlogPost | null> {
@@ -1180,6 +1238,7 @@ export async function createSupabaseBlogPost(
     metaMap[createdRow.id] = buildPostMetaEntry(post);
     await writeCmsMetaJson(cfg, 'post-meta.json', metaMap);
   }
+  invalidatePublicBlogCaches();
 
   const listRes = await listAdminShooliniBlogs(cfg, admin);
   const createdPost = createdRow ? mapRowToBlogPost(createdRow, metaMap) : post;
@@ -1275,6 +1334,7 @@ export async function updateSupabaseBlogPost(
   const metaMap = await readCmsMetaJson<Record<string, PostMetaEntry>>(cfg, 'post-meta.json', {});
   metaMap[existing.id] = buildPostMetaEntry(nextPost);
   await writeCmsMetaJson(cfg, 'post-meta.json', metaMap);
+  invalidatePublicBlogCaches();
 
   const updatedRows = (await updRes.json().catch(() => [])) as SupabaseBlogRow[];
   const updatedPost = updatedRows[0] ? mapRowToBlogPost(updatedRows[0], metaMap) : nextPost;
@@ -1346,6 +1406,7 @@ export async function updateSupabaseBlogStatus(
     robots: nextStatus === 'published' ? 'index, follow' : 'noindex, follow',
   };
   await writeCmsMetaJson(cfg, 'post-meta.json', metaMap);
+  invalidatePublicBlogCaches();
 
   const updatedRows = (await updRes.json().catch(() => [])) as SupabaseBlogRow[];
   const updatedPost = updatedRows[0]
@@ -1431,6 +1492,7 @@ export async function deleteSupabaseBlogPost(
     delete metaMap[row.id];
   }
   await writeCmsMetaJson(cfg, 'post-meta.json', metaMap);
+  invalidatePublicBlogCaches();
 
   const listRes = await listAdminShooliniBlogs(cfg, admin);
   return {
@@ -1444,11 +1506,22 @@ export async function deleteSupabaseBlogPost(
 export async function listShooliniCategories(
   cfg?: SupabaseServerConfig
 ): Promise<BlogCategory[]> {
-  const activeCfg = cfg || (getSupabaseServerConfig() as { ok: true; config: SupabaseServerConfig }).config;
+  if (!cfg && cachedCategories && cachedCategories.expiresAt > Date.now()) {
+    return cachedCategories.items;
+  }
+  const cfgRes = getSupabaseServerConfig();
+  const activeCfg = cfg || (cfgRes.ok ? cfgRes.config : null);
   if (!activeCfg) return DEFAULT_BLOG_CATEGORIES;
   const stored = await readCmsMetaJson<BlogCategory[] | null>(activeCfg, 'categories.json', null);
-  if (Array.isArray(stored) && stored.length > 0) return stored;
+  if (Array.isArray(stored) && stored.length > 0) {
+    cachedCategories = { items: stored, expiresAt: Date.now() + PUBLIC_TAXONOMY_CACHE_TTL_MS };
+    return stored;
+  }
   await writeCmsMetaJson(activeCfg, 'categories.json', DEFAULT_BLOG_CATEGORIES);
+  cachedCategories = {
+    items: DEFAULT_BLOG_CATEGORIES,
+    expiresAt: Date.now() + PUBLIC_TAXONOMY_CACHE_TTL_MS,
+  };
   return DEFAULT_BLOG_CATEGORIES;
 }
 
@@ -1457,18 +1530,30 @@ export async function saveShooliniCategories(
   categories: BlogCategory[]
 ): Promise<BlogCategory[]> {
   await writeCmsMetaJson(cfg, 'categories.json', categories);
+  cachedCategories = { items: categories, expiresAt: Date.now() + PUBLIC_TAXONOMY_CACHE_TTL_MS };
   return categories;
 }
 
 async function listShooliniAuthorsInternal(cfg: SupabaseServerConfig): Promise<BlogAuthor[]> {
+  if (cachedAuthors && cachedAuthors.expiresAt > Date.now()) {
+    return cachedAuthors.items;
+  }
   const stored = await readCmsMetaJson<BlogAuthor[] | null>(cfg, 'authors.json', null);
-  if (Array.isArray(stored) && stored.length > 0) return stored;
+  if (Array.isArray(stored) && stored.length > 0) {
+    cachedAuthors = { items: stored, expiresAt: Date.now() + PUBLIC_TAXONOMY_CACHE_TTL_MS };
+    return stored;
+  }
   await writeCmsMetaJson(cfg, 'authors.json', DEFAULT_BLOG_AUTHORS);
+  cachedAuthors = {
+    items: DEFAULT_BLOG_AUTHORS,
+    expiresAt: Date.now() + PUBLIC_TAXONOMY_CACHE_TTL_MS,
+  };
   return DEFAULT_BLOG_AUTHORS;
 }
 
 export async function listShooliniAuthors(cfg?: SupabaseServerConfig): Promise<BlogAuthor[]> {
-  const activeCfg = cfg || (getSupabaseServerConfig() as { ok: true; config: SupabaseServerConfig }).config;
+  const cfgRes = getSupabaseServerConfig();
+  const activeCfg = cfg || (cfgRes.ok ? cfgRes.config : null);
   if (!activeCfg) return DEFAULT_BLOG_AUTHORS;
   return listShooliniAuthorsInternal(activeCfg);
 }
@@ -1478,15 +1563,23 @@ export async function saveShooliniAuthors(
   authors: BlogAuthor[]
 ): Promise<BlogAuthor[]> {
   await writeCmsMetaJson(cfg, 'authors.json', authors);
+  cachedAuthors = { items: authors, expiresAt: Date.now() + PUBLIC_TAXONOMY_CACHE_TTL_MS };
+  invalidatePublicBlogCaches();
+  cachedAuthors = { items: authors, expiresAt: Date.now() + PUBLIC_TAXONOMY_CACHE_TTL_MS };
   return authors;
 }
 
 export async function getShooliniCmsSettings(cfg?: SupabaseServerConfig): Promise<CmsSettings> {
-  const activeCfg = cfg || (getSupabaseServerConfig() as { ok: true; config: SupabaseServerConfig }).config;
+  if (!cfg && cachedSettings && cachedSettings.expiresAt > Date.now()) {
+    return cachedSettings.data;
+  }
+  const cfgRes = getSupabaseServerConfig();
+  const activeCfg = cfg || (cfgRes.ok ? cfgRes.config : null);
   if (!activeCfg) return DEFAULT_CMS_SETTINGS;
   const stored = await readCmsMetaJson<CmsSettings | null>(activeCfg, 'settings.json', null);
-  if (stored && stored.universityName) return { ...DEFAULT_CMS_SETTINGS, ...stored };
-  return DEFAULT_CMS_SETTINGS;
+  const resolved = stored && stored.universityName ? { ...DEFAULT_CMS_SETTINGS, ...stored } : DEFAULT_CMS_SETTINGS;
+  cachedSettings = { data: resolved, expiresAt: Date.now() + PUBLIC_TAXONOMY_CACHE_TTL_MS };
+  return resolved;
 }
 
 export async function saveShooliniCmsSettings(
@@ -1499,6 +1592,7 @@ export async function saveShooliniCmsSettings(
     websiteId: PORTAL_WEBSITE_ID,
   };
   await writeCmsMetaJson(cfg, 'settings.json', clean);
+  cachedSettings = { data: clean, expiresAt: Date.now() + PUBLIC_TAXONOMY_CACHE_TTL_MS };
   return clean;
 }
 

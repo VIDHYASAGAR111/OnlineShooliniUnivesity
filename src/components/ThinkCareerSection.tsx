@@ -69,6 +69,8 @@ export function ThinkCareerSection() {
                 <img
                   src="/src/assets/images/think_career_student_1796042070751.jpg"
                   alt="Shoolini University Online student preparing with FirstU Career Support and Siqandar AI"
+                  width={900}
+                  height={672}
                   loading="lazy"
                   decoding="async"
                   referrerPolicy="no-referrer"

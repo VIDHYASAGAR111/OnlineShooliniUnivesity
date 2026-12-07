@@ -353,6 +353,9 @@ export function RichBlogRenderer({
       'data-button-text',
       'data-lead-part',
     ],
+    ALLOW_UNKNOWN_PROTOCOLS: false,
+    FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'svg', 'math'],
+    FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'srcdoc'],
   });
 
   const ctaHeading =

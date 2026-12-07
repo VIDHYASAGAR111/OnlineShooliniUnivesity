@@ -232,6 +232,8 @@ export function ThinkLearningSection({
                 <img
                   src="/src/assets/images/think_learning_student_1795979672731.jpg"
                   alt="Shoolini University Online student studying on laptop with headphones"
+                  width={900}
+                  height={672}
                   loading="lazy"
                   decoding="async"
                   referrerPolicy="no-referrer"

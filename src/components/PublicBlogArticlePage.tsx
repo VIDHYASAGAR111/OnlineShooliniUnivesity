@@ -198,6 +198,10 @@ export function PublicBlogArticlePage({
                   src={post.image}
                   alt={post.imageAlt || post.title}
                   title={post.imageTitle || post.title}
+                  width={1200}
+                  height={628}
+                  fetchPriority="high"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
                 />
@@ -290,6 +294,10 @@ export function PublicBlogArticlePage({
               <img
                 src={post.authorAvatar || '/icon-512x512.png'}
                 alt={post.author}
+                width={48}
+                height={48}
+                loading="lazy"
+                decoding="async"
                 onError={(e) => {
                   const img = e.currentTarget;
                   if (!img.src.endsWith('/icon-512x512.png')) {
@@ -460,6 +468,8 @@ export function PublicBlogArticlePage({
                         <img
                           src={rel.image}
                           alt={rel.imageAlt || rel.title}
+                          width={800}
+                          height={800}
                           loading="lazy"
                           decoding="async"
                           className="w-full h-full object-cover"

@@ -62,6 +62,8 @@ export function PayAfterPlacementSection() {
                   <img
                     src="/src/assets/images/pap_megaphone_student_1795620421130.jpg"
                     alt="Shoolini Online student announcing Pay After Placement program with megaphone"
+                    width={760}
+                    height={760}
                     loading="lazy"
                     decoding="async"
                     referrerPolicy="no-referrer"

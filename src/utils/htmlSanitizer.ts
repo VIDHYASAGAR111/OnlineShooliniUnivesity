@@ -74,6 +74,18 @@ export function isSafeMediaOrLinkUrl(raw: string): boolean {
   }
 }
 
+export function isSafeImageSrcUrl(raw: string): boolean {
+  const val = raw.replace(/[\u0000-\u0020\u007F]+/g, '').trim();
+  if (!val) return false;
+  if (val.startsWith('/') && !val.startsWith('//')) return true;
+  try {
+    const parsed = new URL(val);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 export function isRichHtmlContent(raw: string): boolean {
   return /<\/?(h[1-6]|p|ul|ol|li|blockquote|table|div|strong|em|br|a|img)\b/i.test(raw);
 }
@@ -117,137 +129,147 @@ export function legacyMarkdownToHtml(raw: string): string {
 export function sanitizeBlogHtml(rawHtml: string): string {
   if (!rawHtml || typeof rawHtml !== 'string') return '';
 
-  let cleaned = rawHtml
-    // Remove dangerous blocks completely including inner content
-    .replace(/<(script|style|iframe|object|embed|form|input|button|textarea|select|svg|math)[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<(script|style|iframe|object|embed|form|input|button|textarea|select|svg|math)[^>]*\/?>/gi, '')
+  let cleaned = rawHtml.replace(/<!--[\s\S]*?-->/g, '');
+  let prev = '';
+  let passes = 0;
+  // Iteratively strip dangerous blocks so nested constructs (e.g. <scr<script>ipt>) cannot survive
+  while (cleaned !== prev && passes < 5) {
+    prev = cleaned;
+    passes += 1;
+    cleaned = cleaned
+      .replace(/<(script|style|iframe|object|embed|form|input|button|textarea|select|svg|math|meta|link|base)[^>]*>[\s\S]*?<\/\1>/gi, '')
+      .replace(/<\/?(script|style|iframe|object|embed|form|input|button|textarea|select|svg|math|meta|link|base)\b[^>]*\/?>/gi, '');
+  }
+
+  cleaned = cleaned
     // Convert top-level H1 inside article body to H2 so article page retains strictly ONE H1
     .replace(/<h1(\s[^>]*)?>/gi, '<h2$1>')
     .replace(/<\/h1>/gi, '</h2>')
-    // Strip inline event handlers
-    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    // Strip javascript: / vbscript: / data: URIs
-    .replace(/\b(href|src)\s*=\s*(?:"\s*(?:javascript|vbscript|data):[^"]*"|'\s*(?:javascript|vbscript|data):[^']*')/gi, '');
+    // Strip inline event handlers (quoted and unquoted)
+    .replace(/\son[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    // Strip javascript: / vbscript: / data: URIs (quoted and unquoted)
+    .replace(/\b(href|src)\s*=\s*(?:"\s*(?:javascript|vbscript|data):[^"]*"|'\s*(?:javascript|vbscript|data):[^']*'|(?:javascript|vbscript|data):[^\s>]*)/gi, '');
 
   // Filter tags & attributes via quote-aware tag tokenizer
   cleaned = cleaned.replace(
     /<\/?([a-zA-Z0-9-]+)((?:\s+(?:[^>"']|"[^"]*"|'[^']*')*)?)\s*\/?>/g,
     (full, rawTag: string, rawAttrs: string) => {
       const tag = rawTag.toLowerCase();
-    if (!ALLOWED_TAGS.has(tag)) {
-      return '';
-    }
-    if (full.startsWith('</')) {
-      return `</${tag}>`;
-    }
-
-    const attrs: string[] = [];
-
-    // Safe text-align, color, and background-color style preservation
-    const styleMatch = rawAttrs.match(/\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
-    if (styleMatch) {
-      const styleVal = (styleMatch[1] || styleMatch[2] || '').trim();
-      const safeCssProps: string[] = [];
-      const alignMatch = styleVal.match(/text-align\s*:\s*(left|center|right|justify)/i);
-      if (alignMatch) {
-        safeCssProps.push(`text-align: ${alignMatch[1].toLowerCase()}`);
-      }
-      const colorMatch = styleVal.match(/(?:^|;)\s*color\s*:\s*(#[0-9a-fA-F]{3,6}|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\))/i);
-      if (colorMatch) {
-        safeCssProps.push(`color: ${colorMatch[1]}`);
-      }
-      const bgMatch = styleVal.match(/(?:^|;)\s*background-color\s*:\s*(#[0-9a-fA-F]{3,6}|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)|transparent)/i);
-      if (bgMatch) {
-        safeCssProps.push(`background-color: ${bgMatch[1]}`);
-      }
-      if (safeCssProps.length > 0) {
-        attrs.push(`style="${safeCssProps.join('; ')}"`);
-      }
-    }
-
-    if (tag === 'a') {
-      const hrefMatch = rawAttrs.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
-      const href = (hrefMatch?.[1] || hrefMatch?.[2] || '').trim();
-      if (isSafeMediaOrLinkUrl(href)) {
-        attrs.push(`href="${escapeHtmlAttr(href)}"`);
-        if (/^https?:\/\//i.test(href)) {
-          attrs.push('target="_blank"', 'rel="noopener noreferrer"');
-        }
-      }
-    }
-
-    if (tag === 'img') {
-      const srcMatch = rawAttrs.match(/\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
-      const altMatch = rawAttrs.match(/\balt\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
-      const titleMatch = rawAttrs.match(/\btitle\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
-      const src = (srcMatch?.[1] || srcMatch?.[2] || '').trim();
-      if (!isSafeMediaOrLinkUrl(src)) {
+      if (!ALLOWED_TAGS.has(tag)) {
         return '';
       }
-      attrs.push(`src="${escapeHtmlAttr(src)}"`);
-      if (altMatch) {
-        attrs.push(`alt="${escapeHtmlAttr(altMatch[1] ?? altMatch[2] ?? '')}"`);
+      if (full.startsWith('</')) {
+        return `</${tag}>`;
       }
-      if (titleMatch) {
-        attrs.push(`title="${escapeHtmlAttr(titleMatch[1] ?? titleMatch[2] ?? '')}"`);
-      }
-    }
 
-    if (tag === 'div') {
-      const blockMatch = rawAttrs.match(/\bdata-cms-block\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
-      const blockType = (blockMatch?.[1] || blockMatch?.[2] || '').trim();
-      if (blockType === 'apply-cta' || blockType === 'lead-form') {
-        attrs.push(`data-cms-block="${blockType}"`);
-        attrs.push('contenteditable="false"');
-      }
-      const courseMatch = rawAttrs.match(/\bdata-course\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
-      if (courseMatch?.[1] || courseMatch?.[2]) {
-        const cleanCourse = (courseMatch[1] || courseMatch[2]).replace(/[^A-Za-z0-9]/g, '').slice(0, 12);
-        if (cleanCourse) attrs.push(`data-course="${cleanCourse}"`);
-      }
-      const headlineMatch = rawAttrs.match(/\bdata-headline\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
-      if (headlineMatch?.[1] || headlineMatch?.[2]) {
-        attrs.push(`data-headline="${escapeHtmlAttr((headlineMatch[1] || headlineMatch[2]).slice(0, 140))}"`);
-      }
-      const subtextMatch = rawAttrs.match(/\bdata-subtext\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
-      if (subtextMatch?.[1] || subtextMatch?.[2]) {
-        attrs.push(`data-subtext="${escapeHtmlAttr((subtextMatch[1] || subtextMatch[2]).slice(0, 260))}"`);
-      }
-      const btnTextMatch = rawAttrs.match(/\bdata-button-text\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
-      if (btnTextMatch?.[1] || btnTextMatch?.[2]) {
-        attrs.push(`data-button-text="${escapeHtmlAttr((btnTextMatch[1] || btnTextMatch[2]).slice(0, 60))}"`);
-      }
-    }
+      const attrs: string[] = [];
 
-    if (tag === 'span') {
-      const partMatch = rawAttrs.match(/\bdata-lead-part\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
-      const partVal = (partMatch?.[1] || partMatch?.[2] || '').trim();
-      if (
-        partVal === 'circle' ||
-        partVal === 'title' ||
-        partVal === 'subtext' ||
-        partVal === 'grid' ||
-        partVal === 'field' ||
-        partVal === 'select' ||
-        partVal === 'btn'
-      ) {
-        attrs.push(`data-lead-part="${partVal}"`);
+      // Safe text-align, color, and background-color style preservation
+      const styleMatch = rawAttrs.match(/\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+      if (styleMatch) {
+        const styleVal = (styleMatch[1] || styleMatch[2] || '').trim();
+        const safeCssProps: string[] = [];
+        const alignMatch = styleVal.match(/(?:^|;)\s*text-align\s*:\s*(left|center|right|justify)\s*(?:;|$)/i);
+        if (alignMatch) {
+          safeCssProps.push(`text-align: ${alignMatch[1].toLowerCase()}`);
+        }
+        const colorMatch = styleVal.match(/(?:^|;)\s*color\s*:\s*(#[0-9a-fA-F]{3,6}|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\))\s*(?:;|$)/i);
+        if (colorMatch) {
+          safeCssProps.push(`color: ${colorMatch[1]}`);
+        }
+        const bgMatch = styleVal.match(/(?:^|;)\s*background-color\s*:\s*(#[0-9a-fA-F]{3,6}|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)|transparent)\s*(?:;|$)/i);
+        if (bgMatch) {
+          safeCssProps.push(`background-color: ${bgMatch[1]}`);
+        }
+        if (safeCssProps.length > 0) {
+          attrs.push(`style="${safeCssProps.join('; ')}"`);
+        }
       }
-    }
 
-    if (tag === 'h2' || tag === 'h3' || tag === 'h4') {
-      const idMatch = rawAttrs.match(/\bid\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
-      if (idMatch?.[1] || idMatch?.[2]) {
-        const safeId = slugifyHeadingId(idMatch[1] || idMatch[2]);
-        attrs.push(`id="${safeId}"`);
+      if (tag === 'a') {
+        const hrefMatch = rawAttrs.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+        const href = (hrefMatch?.[1] || hrefMatch?.[2] || '').trim();
+        if (isSafeMediaOrLinkUrl(href)) {
+          attrs.push(`href="${escapeHtmlAttr(href)}"`);
+          if (/^https?:\/\//i.test(href)) {
+            attrs.push('target="_blank"', 'rel="noopener noreferrer"');
+          }
+        }
       }
-    }
 
-    if (tag === 'br' || tag === 'hr' || tag === 'img') {
-      return attrs.length > 0 ? `<${tag} ${attrs.join(' ')} />` : `<${tag} />`;
+      if (tag === 'img') {
+        const srcMatch = rawAttrs.match(/\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+        const altMatch = rawAttrs.match(/\balt\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+        const titleMatch = rawAttrs.match(/\btitle\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+        const src = (srcMatch?.[1] || srcMatch?.[2] || '').trim();
+        if (!isSafeImageSrcUrl(src)) {
+          return '';
+        }
+        attrs.push(`src="${escapeHtmlAttr(src)}"`);
+        if (altMatch) {
+          attrs.push(`alt="${escapeHtmlAttr(altMatch[1] ?? altMatch[2] ?? '')}"`);
+        }
+        if (titleMatch) {
+          attrs.push(`title="${escapeHtmlAttr(titleMatch[1] ?? titleMatch[2] ?? '')}"`);
+        }
+      }
+
+      if (tag === 'div') {
+        const blockMatch = rawAttrs.match(/\bdata-cms-block\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+        const blockType = (blockMatch?.[1] || blockMatch?.[2] || '').trim();
+        if (blockType === 'apply-cta' || blockType === 'lead-form') {
+          attrs.push(`data-cms-block="${blockType}"`);
+          attrs.push('contenteditable="false"');
+        }
+        const courseMatch = rawAttrs.match(/\bdata-course\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+        if (courseMatch?.[1] || courseMatch?.[2]) {
+          const cleanCourse = (courseMatch[1] || courseMatch[2]).replace(/[^A-Za-z0-9]/g, '').slice(0, 12);
+          if (cleanCourse) attrs.push(`data-course="${cleanCourse}"`);
+        }
+        const headlineMatch = rawAttrs.match(/\bdata-headline\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+        if (headlineMatch?.[1] || headlineMatch?.[2]) {
+          attrs.push(`data-headline="${escapeHtmlAttr((headlineMatch[1] || headlineMatch[2]).slice(0, 140))}"`);
+        }
+        const subtextMatch = rawAttrs.match(/\bdata-subtext\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+        if (subtextMatch?.[1] || subtextMatch?.[2]) {
+          attrs.push(`data-subtext="${escapeHtmlAttr((subtextMatch[1] || subtextMatch[2]).slice(0, 260))}"`);
+        }
+        const btnTextMatch = rawAttrs.match(/\bdata-button-text\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+        if (btnTextMatch?.[1] || btnTextMatch?.[2]) {
+          attrs.push(`data-button-text="${escapeHtmlAttr((btnTextMatch[1] || btnTextMatch[2]).slice(0, 60))}"`);
+        }
+      }
+
+      if (tag === 'span') {
+        const partMatch = rawAttrs.match(/\bdata-lead-part\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+        const partVal = (partMatch?.[1] || partMatch?.[2] || '').trim();
+        if (
+          partVal === 'circle' ||
+          partVal === 'title' ||
+          partVal === 'subtext' ||
+          partVal === 'grid' ||
+          partVal === 'field' ||
+          partVal === 'select' ||
+          partVal === 'btn'
+        ) {
+          attrs.push(`data-lead-part="${partVal}"`);
+        }
+      }
+
+      if (tag === 'h2' || tag === 'h3' || tag === 'h4') {
+        const idMatch = rawAttrs.match(/\bid\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+        if (idMatch?.[1] || idMatch?.[2]) {
+          const safeId = slugifyHeadingId(idMatch[1] || idMatch[2]);
+          attrs.push(`id="${safeId}"`);
+        }
+      }
+
+      if (tag === 'br' || tag === 'hr' || tag === 'img') {
+        return attrs.length > 0 ? `<${tag} ${attrs.join(' ')} />` : `<${tag} />`;
+      }
+      return attrs.length > 0 ? `<${tag} ${attrs.join(' ')}>` : `<${tag}>`;
     }
-    return attrs.length > 0 ? `<${tag} ${attrs.join(' ')}>` : `<${tag}>`;
-  });
+  );
 
   return cleaned.trim();
 }

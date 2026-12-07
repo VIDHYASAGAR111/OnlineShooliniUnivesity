@@ -49,6 +49,9 @@ export function HeroSection({
                   <img
                     src="/src/assets/images/hero_graduate_student_1795620420366.jpg"
                     alt="Shoolini University Online graduate"
+                    width={720}
+                    height={964}
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     onError={() => setImgFailed(true)}
                     className="w-full h-auto object-contain object-bottom mix-blend-multiply select-none scale-[1.08] origin-bottom"
@@ -83,6 +86,8 @@ export function HeroSection({
               <img
                 src="/src/assets/images/hero_graduate_student_1795620420366.jpg"
                 alt="Shoolini University Online graduate in academic gown holding degree scroll"
+                width={720}
+                height={964}
                 fetchPriority="high"
                 decoding="async"
                 referrerPolicy="no-referrer"

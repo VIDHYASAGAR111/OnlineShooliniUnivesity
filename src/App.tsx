@@ -1,27 +1,58 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
-import { ApplicationProcessSection } from './components/ApplicationProcessSection';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { ApprovalsSection } from './components/ApprovalsSection';
-import { CareerAddonsSection } from './components/CareerAddonsSection';
-import {
-  ConsultationPopupModal,
-  PopupMode,
-} from './components/ConsultationPopupModal';
+import { type PopupMode } from './components/ConsultationPopupModal';
 import { CoursesSection } from './components/CoursesSection';
-import { EligibilitySection } from './components/EligibilitySection';
-import { FaqSection } from './components/FaqSection';
 import { FloatingContactBar } from './components/FloatingContactBar';
 import { Footer } from './components/Footer';
 import { HeroSection } from './components/HeroSection';
-import { LatestBlogsSection } from './components/LatestBlogsSection';
-import { LearningHighlightsSection } from './components/LearningHighlightsSection';
-import { LegalModal, LegalTab } from './components/LegalModal';
+import { type LegalTab } from './components/LegalModal';
 import { Navbar } from './components/Navbar';
-import { PayAfterPlacementSection } from './components/PayAfterPlacementSection';
-import { PlacementSection } from './components/PlacementSection';
 import { ThinkCareerSection } from './components/ThinkCareerSection';
-import { ThinkLearningSection } from './components/ThinkLearningSection';
-import { WhyChooseSection } from './components/WhyChooseSection';
 
+const EligibilitySection = lazy(() =>
+  import('./components/EligibilitySection').then((m) => ({ default: m.EligibilitySection }))
+);
+const ApplicationProcessSection = lazy(() =>
+  import('./components/ApplicationProcessSection').then((m) => ({
+    default: m.ApplicationProcessSection,
+  }))
+);
+const PayAfterPlacementSection = lazy(() =>
+  import('./components/PayAfterPlacementSection').then((m) => ({
+    default: m.PayAfterPlacementSection,
+  }))
+);
+const WhyChooseSection = lazy(() =>
+  import('./components/WhyChooseSection').then((m) => ({ default: m.WhyChooseSection }))
+);
+const CareerAddonsSection = lazy(() =>
+  import('./components/CareerAddonsSection').then((m) => ({ default: m.CareerAddonsSection }))
+);
+const LearningHighlightsSection = lazy(() =>
+  import('./components/LearningHighlightsSection').then((m) => ({
+    default: m.LearningHighlightsSection,
+  }))
+);
+const ThinkLearningSection = lazy(() =>
+  import('./components/ThinkLearningSection').then((m) => ({ default: m.ThinkLearningSection }))
+);
+const PlacementSection = lazy(() =>
+  import('./components/PlacementSection').then((m) => ({ default: m.PlacementSection }))
+);
+const LatestBlogsSection = lazy(() =>
+  import('./components/LatestBlogsSection').then((m) => ({ default: m.LatestBlogsSection }))
+);
+const FaqSection = lazy(() =>
+  import('./components/FaqSection').then((m) => ({ default: m.FaqSection }))
+);
+const ConsultationPopupModal = lazy(() =>
+  import('./components/ConsultationPopupModal').then((m) => ({
+    default: m.ConsultationPopupModal,
+  }))
+);
+const LegalModal = lazy(() =>
+  import('./components/LegalModal').then((m) => ({ default: m.LegalModal }))
+);
 const PublicBlogArticlePage = lazy(() =>
   import('./components/PublicBlogArticlePage').then((m) => ({ default: m.PublicBlogArticlePage }))
 );
@@ -305,10 +336,8 @@ type ActiveView =
 
 export default function App() {
   const [selectedCourse, setSelectedCourse] = useState('');
-  const [popupOpen, setPopupOpen] = useState(() => {
-    const p = typeof window !== 'undefined' ? window.location.pathname : '/';
-    return !p.startsWith('/admin') && !p.startsWith('/blogs');
-  });
+  const [popupOpen, setPopupOpen] = useState(false);
+  const initialAutoPopupShownRef = useRef(false);
   const [popupMode, setPopupMode] = useState<PopupMode>('apply');
   const [popupContext, setPopupContext] = useState<{
     sourceType?: 'landing_page' | 'admission_page' | 'blog' | 'website';
@@ -424,10 +453,15 @@ export default function App() {
     if (sectionId) {
       setView({ kind: 'landing' });
       if (sectionId !== 'top') {
-        window.setTimeout(() => {
+        const scrollAttempt = (retriesLeft: number) => {
           const target = document.getElementById(sectionId);
-          if (target) target.scrollIntoView({ behavior: 'smooth' });
-        }, 60);
+          if (target) {
+            target.scrollIntoView({ behavior: 'smooth' });
+          } else if (retriesLeft > 0) {
+            window.setTimeout(() => scrollAttempt(retriesLeft - 1), 120);
+          }
+        };
+        window.setTimeout(() => scrollAttempt(8), 60);
       }
       syncSeoHead(rawPath);
       return;
@@ -485,7 +519,7 @@ export default function App() {
     };
   }, [view, blogPosts, categories, currentPath]);
 
-  // Re-show the consultation popup every 30 seconds on landing page only
+  // Show consultation popup gently after 5s on first visit (preserves Hero LCP), then every 30s if not submitted
   useEffect(() => {
     if (
       view.kind !== 'landing' ||
@@ -495,11 +529,13 @@ export default function App() {
     ) {
       return;
     }
+    const delayMs = initialAutoPopupShownRef.current ? 30000 : 5000;
     const timer = window.setTimeout(() => {
+      initialAutoPopupShownRef.current = true;
       setPopupMode('apply');
       setPopupContext({});
       setPopupOpen(true);
-    }, 30000);
+    }, delayMs);
     return () => window.clearTimeout(timer);
   }, [view.kind, popupOpen, hasSubmittedLead, legalOpen]);
 
@@ -723,48 +759,50 @@ export default function App() {
 
             <ThinkCareerSection />
 
-            <EligibilitySection onGetGuidance={() => openConsultationPopup('apply')} />
+            <Suspense fallback={<div className="min-h-[320px]" aria-hidden="true" />}>
+              <EligibilitySection onGetGuidance={() => openConsultationPopup('apply')} />
 
-            <ApplicationProcessSection />
+              <ApplicationProcessSection />
 
-            <PayAfterPlacementSection />
+              <PayAfterPlacementSection />
 
-            <WhyChooseSection />
+              <WhyChooseSection />
 
-            <CareerAddonsSection
-              selectedCourse={selectedCourse}
-              onClaimAddon={(addonTitle, defaultCourse) =>
-                openConsultationPopup('apply', defaultCourse || selectedCourse || undefined, {
-                  sourceType: 'landing_page',
-                  sourcePage: '/shoolini-university-online',
-                  formName: `Free Add-On: ${addonTitle}`,
-                })
-              }
-            />
+              <CareerAddonsSection
+                selectedCourse={selectedCourse}
+                onClaimAddon={(addonTitle, defaultCourse) =>
+                  openConsultationPopup('apply', defaultCourse || selectedCourse || undefined, {
+                    sourceType: 'landing_page',
+                    sourcePage: '/shoolini-university-online',
+                    formName: `Free Add-On: ${addonTitle}`,
+                  })
+                }
+              />
 
-            <LearningHighlightsSection />
+              <LearningHighlightsSection />
 
-            <ThinkLearningSection
-              onSelectCourseExplore={() => navigateToSection('/shoolini-university-online/programme', 'programme')}
-              onOpenApplyModal={() =>
-                openConsultationPopup('apply', selectedCourse || undefined, {
-                  sourceType: 'landing_page',
-                  sourcePage: '/shoolini-university-online',
-                  formName: 'Think Learning Program Guidance',
-                })
-              }
-            />
+              <ThinkLearningSection
+                onSelectCourseExplore={() => navigateToSection('/shoolini-university-online/programme', 'programme')}
+                onOpenApplyModal={() =>
+                  openConsultationPopup('apply', selectedCourse || undefined, {
+                    sourceType: 'landing_page',
+                    sourcePage: '/shoolini-university-online',
+                    formName: 'Think Learning Program Guidance',
+                  })
+                }
+              />
 
-            <PlacementSection />
+              <PlacementSection />
 
-            <LatestBlogsSection
-              posts={blogPosts}
-              onSelectBlog={(post) => navigateUrl(`/blogs/${encodeURIComponent(post.id)}`)}
-              onViewAllBlogs={() => navigateUrl('/blogs')}
-              onOpenAdminCms={() => navigateUrl('/admin/login')}
-            />
+              <LatestBlogsSection
+                posts={blogPosts}
+                onSelectBlog={(post) => navigateUrl(`/blogs/${encodeURIComponent(post.id)}`)}
+                onViewAllBlogs={() => navigateUrl('/blogs')}
+                onOpenAdminCms={() => navigateUrl('/admin/login')}
+              />
 
-            <FaqSection />
+              <FaqSection />
+            </Suspense>
           </>
         )}
       </main>
@@ -776,21 +814,29 @@ export default function App() {
         liftOnMobile={view.kind === 'blog_article'}
       />
 
-      <ConsultationPopupModal
-        isOpen={popupOpen}
-        mode={popupMode}
-        initialCourse={selectedCourse}
-        sourceContext={popupContext}
-        onClose={() => setPopupOpen(false)}
-        onSubmitted={() => setHasSubmittedLead(true)}
-      />
+      {popupOpen && (
+        <Suspense fallback={null}>
+          <ConsultationPopupModal
+            isOpen={popupOpen}
+            mode={popupMode}
+            initialCourse={selectedCourse}
+            sourceContext={popupContext}
+            onClose={() => setPopupOpen(false)}
+            onSubmitted={() => setHasSubmittedLead(true)}
+          />
+        </Suspense>
+      )}
 
-      <LegalModal
-        isOpen={legalOpen}
-        tab={legalTab}
-        onTabChange={(nextTab) => openLegalModal(nextTab)}
-        onClose={closeLegalModal}
-      />
+      {legalOpen && (
+        <Suspense fallback={null}>
+          <LegalModal
+            isOpen={legalOpen}
+            tab={legalTab}
+            onTabChange={(nextTab) => openLegalModal(nextTab)}
+            onClose={closeLegalModal}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

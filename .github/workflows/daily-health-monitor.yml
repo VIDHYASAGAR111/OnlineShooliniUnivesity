@@ -1,0 +1,103 @@
+name: Daily Website Health & Build Monitor
+
+on:
+  schedule:
+    # 02:30 UTC = 08:00 AM IST (Asia/Kolkata, UTC+5:30) every day
+    - cron: '30 2 * * *'
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  build-lint-audit:
+    name: TypeCheck, Build & Dependency Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Run TypeScript check
+        run: npm run lint
+
+      - name: Run production Vite build
+        run: npm run build
+
+      - name: Check npm dependency vulnerabilities
+        run: npm audit --audit-level=high
+
+  daily-health-monitor:
+    name: Daily 8AM IST Live Health & Security Check
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run live health, SSL, SEO & security checks
+        id: monitor
+        continue-on-error: true
+        run: |
+          node scripts/monitor-site.mjs https://onlineshoolini.in --output-json monitor-report.json
+
+      - name: Open or update GitHub Issue if monitor fails
+        if: steps.monitor.outputs.outcome != 'success' && (steps.monitor.outcome == 'failure')
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            let body = 'Daily 8:00 AM IST health check failed for `https://onlineshoolini.in`. Check GitHub Actions logs for details.';
+            if (fs.existsSync('monitor-report.json')) {
+              try {
+                const parsed = JSON.parse(fs.readFileSync('monitor-report.json', 'utf8'));
+                body = parsed.markdown || body;
+              } catch {}
+            }
+            const title = 'Website Health Alert: onlineshoolini.in Daily Check Failed';
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              per_page: 20
+            });
+            const existing = issues.find((i) => i.title === title);
+            if (existing) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existing.number,
+                body
+              });
+            } else {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body
+              });
+            }
+
+      - name: Fail job if site checks failed
+        if: steps.monitor.outcome == 'failure'
+        run: exit 1

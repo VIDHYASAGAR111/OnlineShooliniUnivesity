@@ -201,7 +201,9 @@ export function RichTextEditor({
     const htmlData = e.clipboardData.getData('text/html');
     const textData = e.clipboardData.getData('text/plain');
     if (htmlData) {
-      const sanitized = DOMPurify.sanitize(sanitizeBlogHtml(htmlData));
+      const sanitized = DOMPurify.sanitize(sanitizeBlogHtml(htmlData), {
+        ALLOW_UNKNOWN_PROTOCOLS: false,
+      });
       insertHtmlSnippet(sanitized);
     } else if (textData) {
       const escaped = textData
