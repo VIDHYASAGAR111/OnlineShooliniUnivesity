@@ -155,10 +155,10 @@ async function main() {
     const uniqueAssets = [...new Set(assetMatches)].slice(0, 12);
     let brokenAssets = 0;
     for (const assetPath of uniqueAssets) {
-      const check = await timedFetch(assetPath, { method: 'HEAD', skipBody: true });
-      if (!check.ok || check.res.status >= 400) {
+      const check = await timedFetch(assetPath, { method: 'GET', skipBody: false, timeoutMs: 10000 });
+      if (!check.ok || check.res.status >= 400 || (assetPath.endsWith('.js') && check.text.length === 0)) {
         brokenAssets += 1;
-        record('Assets', `Asset ${assetPath}`, false, check.ok ? `HTTP ${check.res.status}` : check.error);
+        record('Assets', `Asset ${assetPath}`, false, check.ok ? `HTTP ${check.res.status} (${check.text.length} bytes)` : check.error);
       }
     }
     if (brokenAssets === 0) {

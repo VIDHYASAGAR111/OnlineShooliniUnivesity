@@ -1,8 +1,8 @@
 import 'dotenv/config';
+import compression from 'compression';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
-import zlib from 'node:zlib';
 import { fileURLToPath } from 'url';
 import {
   ADMIN_SESSION_COOKIE_NAME,
@@ -198,134 +198,6 @@ function resolveBaseUrl(req: express.Request): string {
   return 'https://onlineshoolini.in';
 }
 
-const COMPRESSIBLE_CONTENT_TYPE_RE =
-  /^(?:text\/|application\/(?:javascript|x-javascript|json|xml|manifest\+json|ld\+json)|image\/svg\+xml)/i;
-
-function compressionMiddleware(): express.RequestHandler {
-  return (req, res, next) => {
-    if (req.method === 'HEAD' || req.method === 'OPTIONS') {
-      return next();
-    }
-    const acceptEncoding = String(req.headers['accept-encoding'] || '').toLowerCase();
-    const encoding: 'br' | 'gzip' | null = acceptEncoding.includes('br')
-      ? 'br'
-      : acceptEncoding.includes('gzip')
-        ? 'gzip'
-        : null;
-    if (!encoding) return next();
-
-    const varyHeader = res.getHeader('Vary');
-    if (!varyHeader) {
-      res.setHeader('Vary', 'Accept-Encoding');
-    } else if (!String(varyHeader).toLowerCase().includes('accept-encoding')) {
-      res.setHeader('Vary', `${varyHeader}, Accept-Encoding`);
-    }
-
-    let compressor: zlib.BrotliCompress | zlib.Gzip | null = null;
-    let decided = false;
-
-    const origWriteHead = res.writeHead.bind(res);
-    const origWrite = res.write.bind(res);
-    const origEnd = res.end.bind(res);
-
-    const setupCompressor = () => {
-      if (decided) return;
-      decided = true;
-      const contentType = String(res.getHeader('Content-Type') || '');
-      const alreadyEncoded = Boolean(res.getHeader('Content-Encoding'));
-      const contentLength = Number(res.getHeader('Content-Length') || 0);
-      const shouldCompress =
-        res.statusCode !== 204 &&
-        res.statusCode !== 304 &&
-        !alreadyEncoded &&
-        COMPRESSIBLE_CONTENT_TYPE_RE.test(contentType) &&
-        (!contentLength || contentLength >= 1024);
-
-      if (!shouldCompress) return;
-
-      res.removeHeader('Content-Length');
-      res.setHeader('Content-Encoding', encoding);
-      compressor =
-        encoding === 'br'
-          ? zlib.createBrotliCompress({
-              params: {
-                [zlib.constants.BROTLI_PARAM_QUALITY]: 4,
-              },
-            })
-          : zlib.createGzip({ level: 6 });
-
-      compressor.on('data', (chunk: Buffer) => {
-        origWrite(chunk);
-      });
-      compressor.on('end', () => {
-        origEnd();
-      });
-    };
-
-    res.writeHead = function (
-      statusCode: number,
-      statusMessageOrHeaders?: string | express.Response | Record<string, unknown>,
-      maybeHeaders?: Record<string, unknown>
-    ) {
-      if (typeof statusMessageOrHeaders === 'object' && statusMessageOrHeaders !== null) {
-        for (const [k, v] of Object.entries(statusMessageOrHeaders)) {
-          if (v !== undefined) res.setHeader(k, v as string | number | readonly string[]);
-        }
-      } else if (typeof maybeHeaders === 'object' && maybeHeaders !== null) {
-        for (const [k, v] of Object.entries(maybeHeaders)) {
-          if (v !== undefined) res.setHeader(k, v as string | number | readonly string[]);
-        }
-      }
-      setupCompressor();
-      if (typeof statusMessageOrHeaders === 'string') {
-        return origWriteHead(statusCode, statusMessageOrHeaders);
-      }
-      return origWriteHead(statusCode);
-    } as typeof res.writeHead;
-
-    res.write = function (
-      chunk: unknown,
-      encodingOrCb?: BufferEncoding | ((error: Error | null | undefined) => void),
-      cb?: (error: Error | null | undefined) => void
-    ): boolean {
-      setupCompressor();
-      if (!compressor) {
-        return origWrite(chunk as string | Buffer, encodingOrCb as BufferEncoding, cb);
-      }
-      if (typeof encodingOrCb === 'function') {
-        return compressor.write(chunk as string | Buffer, encodingOrCb);
-      }
-      return compressor.write(chunk as string | Buffer, encodingOrCb as BufferEncoding, cb);
-    } as typeof res.write;
-
-    res.end = function (
-      chunk?: unknown,
-      encodingOrCb?: BufferEncoding | (() => void),
-      cb?: () => void
-    ) {
-      setupCompressor();
-      if (!compressor) {
-        return origEnd(chunk as string | Buffer, encodingOrCb as BufferEncoding, cb);
-      }
-      if (typeof chunk === 'function') {
-        compressor.end(chunk);
-        return res;
-      }
-      if (chunk !== undefined) {
-        if (typeof encodingOrCb === 'function') {
-          compressor.end(chunk as string | Buffer, encodingOrCb);
-          return res;
-        }
-        compressor.end(chunk as string | Buffer, encodingOrCb as BufferEncoding, cb);
-        return res;
-      }
-      compressor.end();
-      return res;
-    } as typeof res.end;
-
-    next();
-  };
-}
 
 const RATE_WINDOW_MS = 10 * 60 * 1000;
 const RATE_MAX_REQUESTS = 20;
@@ -513,7 +385,7 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
-  app.use(compressionMiddleware());
+  app.use(compression({ threshold: 1024 }));
 
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
