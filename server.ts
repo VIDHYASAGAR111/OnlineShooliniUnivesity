@@ -51,7 +51,11 @@ import {
 import {
   type BlogAuthor,
   type BlogCategory,
+  type BlogPost,
   CENTRAL_LEADS_SUPABASE_URL,
+  CONTACT_PHONE_DISPLAY,
+  COURSES,
+  FAQS,
   WEBSITE_ID,
 } from './src/data/universityData.ts';
 import {
@@ -61,6 +65,7 @@ import {
   slugifyBlogTitle,
   validateBlogInput,
 } from './src/utils/blogValidation.ts';
+import { sanitizeBlogHtml } from './src/utils/htmlSanitizer.ts';
 import { type LeadSourceType, sanitizeText, type ValidatedLead, validateLeadInput } from './src/utils/validation.ts';
 
 function asyncHandler(
@@ -125,35 +130,289 @@ function clearAdminSessionCookie(req: express.Request, res: express.Response): v
   res.setHeader('Set-Cookie', `${ADMIN_SESSION_COOKIE_NAME}=; ${flags}`);
 }
 
-const SSR_PATH_TITLES: Record<string, string> = {
-  '/shoolini-university-online':
-    'Shoolini University Online Degree Programs | UGC Entitled & NAAC A+',
-  '/shoolini-university-online/programme':
-    'Top Online UG & PG Courses | Shoolini University Online',
-  '/shoolini-university-online/approvals':
-    'Rankings & Approvals (NAAC A+, UGC, NIRF) | Shoolini University Online',
-  '/shoolini-university-online/eligibility':
-    'Eligibility Criteria & Sample Degree | Shoolini University Online',
-  '/shoolini-university-online/application-process':
-    'Online Admission Application Process | Shoolini University Online',
-  '/shoolini-university-online/about-us':
-    'Pay After Placement & About Us | Shoolini University Online',
-  '/shoolini-university-online/why-us':
-    'Why Choose Shoolini University Online | Mentorship & AI Placement',
-  '/programme': 'Top Online UG & PG Courses | Shoolini University Online',
-  '/approvals': 'Rankings & Approvals (NAAC A+, UGC, NIRF) | Shoolini University Online',
-  '/eligibility': 'Eligibility Criteria & Sample Degree | Shoolini University Online',
-  '/application-process': 'Online Admission Application Process | Shoolini University Online',
-  '/about-us': 'Pay After Placement & About Us | Shoolini University Online',
-  '/why-us': 'Why Choose Shoolini University Online | Mentorship & AI Placement',
-  '/blogs': 'Shoolini University Online Blog & Career Guides',
-  '/shoolini-university-online/blogs': 'Shoolini University Online Blog & Career Guides',
-  '/privacy-policy': 'Privacy Policy | Shoolini University Online',
-  '/terms': 'Terms & Copyright Attribution | Shoolini University Online',
-  '/shoolini-university-online/privacy-policy': 'Privacy Policy | Shoolini University Online',
-  '/shoolini-university-online/terms':
-    'Terms & Copyright Attribution | Shoolini University Online',
+interface SsrRouteMeta {
+  title: string;
+  description: string;
+  canonicalPath: string;
+  isLanding?: boolean;
+}
+
+const SSR_LANDING_CANONICAL = '/shoolini-university-online';
+
+const SSR_PATH_META: Record<string, SsrRouteMeta> = {
+  '/shoolini-university-online': {
+    title: 'Shoolini University Online Degree Programs | UGC Entitled & NAAC A+',
+    description:
+      'Explore UGC-entitled Online MBA, MCA, MA, MCom, MSc, BBA, BCOM & BCA degrees at Shoolini University, Solan. Check eligibility, fees, sample degree & Pay After Placement.',
+    canonicalPath: SSR_LANDING_CANONICAL,
+    isLanding: true,
+  },
+  '/shoolini-university-online/programme': {
+    title: 'Top Online UG & PG Courses | Shoolini University Online',
+    description:
+      'Compare UGC-entitled Online MBA, MCA, MA, BBA, BCOM and BCA programs at Shoolini University Online with durations, specializations, and scholarship details.',
+    canonicalPath: SSR_LANDING_CANONICAL,
+    isLanding: true,
+  },
+  '/shoolini-university-online/approvals': {
+    title: 'Rankings & Approvals (NAAC A+, UGC, NIRF) | Shoolini University Online',
+    description:
+      'View Shoolini University Online accreditations and rankings including UGC entitlement, NAAC A+ grade, NIRF #70 in India, THE Impact Rankings, and QS rankings.',
+    canonicalPath: SSR_LANDING_CANONICAL,
+    isLanding: true,
+  },
+  '/shoolini-university-online/eligibility': {
+    title: 'Eligibility Criteria & Sample Degree | Shoolini University Online',
+    description:
+      'Check eligibility requirements for Shoolini University Online UG and PG degree programs and preview the official UGC-entitled degree certificate.',
+    canonicalPath: SSR_LANDING_CANONICAL,
+    isLanding: true,
+  },
+  '/shoolini-university-online/application-process': {
+    title: 'Online Admission Application Process | Shoolini University Online',
+    description:
+      'Follow the 8-step Shoolini University Online admission process: register, select your degree, pay semester fees online, upload documents, and confirm enrolment.',
+    canonicalPath: SSR_LANDING_CANONICAL,
+    isLanding: true,
+  },
+  '/shoolini-university-online/about-us': {
+    title: 'Pay After Placement & About Us | Shoolini University Online',
+    description:
+      'Learn about Shoolini University Online outcome-based education and Pay After Placement model (70% upfront and 30% after securing a job or further studies).',
+    canonicalPath: SSR_LANDING_CANONICAL,
+    isLanding: true,
+  },
+  '/shoolini-university-online/why-us': {
+    title: 'Why Choose Shoolini University Online | Mentorship & AI Placement',
+    description:
+      'Discover faculty mentorship, FirstU career support, Siqandar AI interview prep, free career add-ons, and recruiter drives at Shoolini University Online.',
+    canonicalPath: SSR_LANDING_CANONICAL,
+    isLanding: true,
+  },
+  '/programme': {
+    title: 'Top Online UG & PG Courses | Shoolini University Online',
+    description:
+      'Compare UGC-entitled Online MBA, MCA, MA, BBA, BCOM and BCA programs at Shoolini University Online with durations, specializations, and scholarship details.',
+    canonicalPath: SSR_LANDING_CANONICAL,
+    isLanding: true,
+  },
+  '/approvals': {
+    title: 'Rankings & Approvals (NAAC A+, UGC, NIRF) | Shoolini University Online',
+    description:
+      'View Shoolini University Online accreditations and rankings including UGC entitlement, NAAC A+ grade, NIRF #70 in India, THE Impact Rankings, and QS rankings.',
+    canonicalPath: SSR_LANDING_CANONICAL,
+    isLanding: true,
+  },
+  '/eligibility': {
+    title: 'Eligibility Criteria & Sample Degree | Shoolini University Online',
+    description:
+      'Check eligibility requirements for Shoolini University Online UG and PG degree programs and preview the official UGC-entitled degree certificate.',
+    canonicalPath: SSR_LANDING_CANONICAL,
+    isLanding: true,
+  },
+  '/application-process': {
+    title: 'Online Admission Application Process | Shoolini University Online',
+    description:
+      'Follow the 8-step Shoolini University Online admission process: register, select your degree, pay semester fees online, upload documents, and confirm enrolment.',
+    canonicalPath: SSR_LANDING_CANONICAL,
+    isLanding: true,
+  },
+  '/about-us': {
+    title: 'Pay After Placement & About Us | Shoolini University Online',
+    description:
+      'Learn about Shoolini University Online outcome-based education and Pay After Placement model (70% upfront and 30% after securing a job or further studies).',
+    canonicalPath: SSR_LANDING_CANONICAL,
+    isLanding: true,
+  },
+  '/why-us': {
+    title: 'Why Choose Shoolini University Online | Mentorship & AI Placement',
+    description:
+      'Discover faculty mentorship, FirstU career support, Siqandar AI interview prep, free career add-ons, and recruiter drives at Shoolini University Online.',
+    canonicalPath: SSR_LANDING_CANONICAL,
+    isLanding: true,
+  },
+  '/blogs': {
+    title: 'Shoolini University Online Blog & Career Guides',
+    description:
+      'Read Shoolini University Online guides on UGC-entitled MBA, MCA, BBA, B.Com & BCA degrees, fees, scholarships, Pay After Placement, and career roadmaps.',
+    canonicalPath: '/blogs',
+  },
+  '/shoolini-university-online/blogs': {
+    title: 'Shoolini University Online Blog & Career Guides',
+    description:
+      'Read Shoolini University Online guides on UGC-entitled MBA, MCA, BBA, B.Com & BCA degrees, fees, scholarships, Pay After Placement, and career roadmaps.',
+    canonicalPath: '/blogs',
+  },
+  '/privacy-policy': {
+    title: 'Privacy Policy | Shoolini University Online',
+    description:
+      'Read the Privacy Policy explaining how Shoolini University Online collects, protects, and uses student admission enquiry information.',
+    canonicalPath: '/shoolini-university-online/privacy-policy',
+  },
+  '/terms': {
+    title: 'Terms & Copyright Attribution | Shoolini University Online',
+    description:
+      'Review Terms of Use, disclaimers, and copyright attribution for the Shoolini University Online Information Portal.',
+    canonicalPath: '/shoolini-university-online/terms',
+  },
+  '/shoolini-university-online/privacy-policy': {
+    title: 'Privacy Policy | Shoolini University Online',
+    description:
+      'Read the Privacy Policy explaining how Shoolini University Online collects, protects, and uses student admission enquiry information.',
+    canonicalPath: '/shoolini-university-online/privacy-policy',
+  },
+  '/shoolini-university-online/terms': {
+    title: 'Terms & Copyright Attribution | Shoolini University Online',
+    description:
+      'Review Terms of Use, disclaimers, and copyright attribution for the Shoolini University Online Information Portal.',
+    canonicalPath: '/shoolini-university-online/terms',
+  },
 };
+
+function resolveBlogCanonicalUrl(baseUrl: string, post: BlogPost): string {
+  const raw = (post.canonicalUrl || '').trim();
+  if (raw.startsWith('/') && SAFE_PATH_RE.test(raw)) {
+    return `${baseUrl}${raw.replace(/\/+$/, '')}`;
+  }
+  if (/^https?:\/\//i.test(raw)) {
+    try {
+      const parsed = new URL(raw);
+      if (parsed.origin === new URL(baseUrl).origin) {
+        return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+  return `${baseUrl}/blogs/${post.id}`;
+}
+
+function renderSsrLandingFallback(
+  baseUrl: string,
+  posts: BlogPost[],
+  categories: BlogCategory[]
+): string {
+  const courseItems = COURSES.map(
+    (c) =>
+      `<li><h3>${escapeHtml(`${c.title} (${c.acronym})`)}</h3><p>${escapeHtml(c.duration)} — ${escapeHtml(c.description)} Eligibility: ${escapeHtml(c.eligibility)}</p></li>`
+  ).join('');
+  const faqItems = FAQS.slice(0, 8)
+    .map(
+      (f) =>
+        `<div><h3>${escapeHtml(f.question)}</h3><p>${escapeHtml(f.answer)}</p></div>`
+    )
+    .join('');
+  const blogLinks = posts
+    .filter((p) => p.status === 'published' && p.robots === 'index, follow')
+    .slice(0, 6)
+    .map(
+      (p) =>
+        `<li><a href="${escapeHtml(resolveBlogCanonicalUrl(baseUrl, p))}">${escapeHtml(p.title)}</a> — ${escapeHtml(p.excerpt)}</li>`
+    )
+    .join('');
+  const catLinks = categories
+    .map(
+      (c) =>
+        `<li><a href="${escapeHtml(`${baseUrl}/blogs/category/${encodeURIComponent(c.slug)}`)}">${escapeHtml(c.name)}</a></li>`
+    )
+    .join('');
+
+  return `<main class="max-w-5xl mx-auto px-4 py-8">
+  <h1>Shoolini University Online Degree Programs</h1>
+  <p>Explore UGC-entitled and NAAC A+ accredited Online MBA, MCA, MA, BBA, BCOM &amp; BCA degrees from Shoolini University, Solan, Himachal Pradesh. Up to 30% merit scholarship and Pay After Placement (70% upfront, 30% after placement). Helpline: ${escapeHtml(CONTACT_PHONE_DISPLAY)}.</p>
+  <nav aria-label="Primary Navigation">
+    <a href="${escapeHtml(`${baseUrl}/shoolini-university-online`)}">Home</a> ·
+    <a href="${escapeHtml(`${baseUrl}/blogs`)}">Blog &amp; Career Guides</a>
+  </nav>
+  <section><h2>Top UG/PG Courses for Shoolini Online University</h2><ul>${courseItems}</ul></section>
+  <section><h2>Blog Categories</h2><ul>${catLinks}</ul></section>
+  ${blogLinks ? `<section><h2>Latest Blogs</h2><ul>${blogLinks}</ul></section>` : ''}
+  <section><h2>Frequently Asked Questions</h2>${faqItems}</section>
+</main>`;
+}
+
+function renderSsrBlogListFallback(
+  baseUrl: string,
+  posts: BlogPost[],
+  categories: BlogCategory[],
+  activeCategory: BlogCategory | null
+): string {
+  const heading = activeCategory
+    ? `${activeCategory.name} — Shoolini Online Insights`
+    : 'Shoolini University Online Blog & Career Guides';
+  const desc =
+    activeCategory?.description ||
+    'Expert articles on UGC-entitled Online MBA, MCA, BBA, B.Com & BCA programs, scholarships, Pay After Placement, and career roadmaps.';
+  const filtered = activeCategory
+    ? posts.filter(
+        (p) =>
+          p.categorySlug === activeCategory.slug ||
+          p.category.toLowerCase() === activeCategory.name.toLowerCase()
+      )
+    : posts;
+  const catNav = categories
+    .map(
+      (c) =>
+        `<li><a href="${escapeHtml(`${baseUrl}/blogs/category/${encodeURIComponent(c.slug)}`)}">${escapeHtml(c.name)}</a></li>`
+    )
+    .join('');
+  const postItems = filtered
+    .filter((p) => p.status === 'published' && p.robots === 'index, follow')
+    .map(
+      (p) =>
+        `<article><h2><a href="${escapeHtml(resolveBlogCanonicalUrl(baseUrl, p))}">${escapeHtml(p.title)}</a></h2><p>${escapeHtml(p.excerpt)}</p></article>`
+    )
+    .join('');
+
+  return `<main class="max-w-5xl mx-auto px-4 py-8">
+  <nav aria-label="Breadcrumb"><a href="${escapeHtml(`${baseUrl}/shoolini-university-online`)}">Home</a> / <a href="${escapeHtml(`${baseUrl}/blogs`)}">Blogs</a>${activeCategory ? ` / ${escapeHtml(activeCategory.name)}` : ''}</nav>
+  <h1>${escapeHtml(heading)}</h1>
+  <p>${escapeHtml(desc)}</p>
+  <section><h2>Categories</h2><ul>${catNav}</ul></section>
+  <section>${postItems || '<p>No articles published in this category yet.</p>'}</section>
+</main>`;
+}
+
+function renderSsrBlogArticleFallback(
+  baseUrl: string,
+  post: BlogPost,
+  relatedPosts: BlogPost[]
+): string {
+  const safeContent = sanitizeBlogHtml(post.contentHtml || post.content || '');
+  const catSlug = post.categorySlug || 'admissions-and-ugc-guides';
+  const faqHtml =
+    post.faqs && post.faqs.length > 0
+      ? `<section><h2>Frequently Asked Questions</h2>${post.faqs
+          .filter((f) => f.question?.trim() && f.answer?.trim())
+          .map((f) => `<h3>${escapeHtml(f.question)}</h3><p>${escapeHtml(f.answer)}</p>`)
+          .join('')}</section>`
+      : '';
+  const relHtml =
+    relatedPosts.length > 0
+      ? `<section><h2>Related Articles</h2><ul>${relatedPosts
+          .slice(0, 3)
+          .map(
+            (r) =>
+              `<li><a href="${escapeHtml(resolveBlogCanonicalUrl(baseUrl, r))}">${escapeHtml(r.title)}</a></li>`
+          )
+          .join('')}</ul></section>`
+      : '';
+
+  return `<main class="max-w-4xl mx-auto px-4 py-8">
+  <nav aria-label="Breadcrumb">
+    <a href="${escapeHtml(`${baseUrl}/shoolini-university-online`)}">Home</a> /
+    <a href="${escapeHtml(`${baseUrl}/blogs`)}">Blogs</a> /
+    <a href="${escapeHtml(`${baseUrl}/blogs/category/${encodeURIComponent(catSlug)}`)}">${escapeHtml(post.category)}</a>
+  </nav>
+  <article>
+    <h1>${escapeHtml(post.title)}</h1>
+    <p>By ${escapeHtml(post.author || UNIVERSITY_BRAND)} · ${escapeHtml(post.publishedAt || post.updatedAt)} · ${escapeHtml(post.readTime)}</p>
+    <div>${safeContent}</div>
+    ${faqHtml}
+    ${relHtml}
+  </article>
+</main>`;
+}
 
 function isTrustedRequestHost(rawHost: string): boolean {
   if (!SAFE_HOST_RE.test(rawHost)) return false;
@@ -477,16 +736,6 @@ async function startServer() {
 
   app.get('/sitemap.xml', asyncHandler(async (req, res) => {
     const baseUrl = resolveBaseUrl(req);
-    const staticRoutes = [
-      '/shoolini-university-online',
-      '/shoolini-university-online/programme',
-      '/shoolini-university-online/approvals',
-      '/shoolini-university-online/eligibility',
-      '/shoolini-university-online/application-process',
-      '/shoolini-university-online/about-us',
-      '/shoolini-university-online/why-us',
-      '/blogs',
-    ];
     const [pubRes, categories] = await Promise.all([
       fetchPublicShooliniBlogs(),
       listShooliniCategories(),
@@ -497,48 +746,86 @@ async function startServer() {
         )
       : [];
 
-    const staticXml = staticRoutes
-      .map(
-        (route, idx) => `  <url>
-    <loc>${escapeHtml(`${baseUrl}${route}`)}</loc>
-    <changefreq>weekly</changefreq>
-    <priority>${idx === 0 ? '1.0' : '0.8'}</priority>
-  </url>`
-      )
-      .join('\n');
-
-    const catXml = categories
-      .map(
-        (cat) => `  <url>
-    <loc>${escapeHtml(`${baseUrl}/blogs/category/${cat.slug}`)}</loc>
-    <changefreq>weekly</changefreq>
-    <priority>0.7</priority>
-  </url>`
-      )
-      .join('\n');
-
-    const blogXml = indexableBlogs
-      .map((post) => {
-        const rawDate = (post.updatedAt || post.publishedAt || post.createdAt || '').slice(0, 10);
-        const lastmodLine = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
-          ? `\n    <lastmod>${escapeHtml(rawDate)}</lastmod>`
+    const seenUrls = new Set<string>();
+    const urlEntries: string[] = [];
+    const addUrl = (loc: string, priority: string, lastmod?: string) => {
+      if (seenUrls.has(loc)) return;
+      seenUrls.add(loc);
+      const lastmodLine =
+        lastmod && /^\d{4}-\d{2}-\d{2}$/.test(lastmod)
+          ? `\n    <lastmod>${escapeHtml(lastmod)}</lastmod>`
           : '';
-        return `  <url>
-    <loc>${escapeHtml(`${baseUrl}/blogs/${post.id}`)}</loc>${lastmodLine}
+      urlEntries.push(`  <url>
+    <loc>${escapeHtml(loc)}</loc>${lastmodLine}
     <changefreq>weekly</changefreq>
-    <priority>0.8</priority>
-  </url>`;
-      })
-      .join('\n');
+    <priority>${priority}</priority>
+  </url>`);
+    };
+
+    // Primary canonical landing page & blog hub (excludes duplicate scroll-anchor aliases)
+    addUrl(`${baseUrl}/shoolini-university-online`, '1.0');
+    addUrl(`${baseUrl}/blogs`, '0.8');
+
+    for (const cat of categories) {
+      if (!cat.slug) continue;
+      addUrl(`${baseUrl}/blogs/category/${cat.slug}`, '0.7');
+    }
+
+    for (const post of indexableBlogs) {
+      const canonicalLoc = resolveBlogCanonicalUrl(baseUrl, post);
+      const rawDate = (post.updatedAt || post.publishedAt || post.createdAt || '').slice(0, 10);
+      addUrl(canonicalLoc, '0.8', rawDate);
+    }
 
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${staticXml}
-${catXml}
-${blogXml}
+${urlEntries.join('\n')}
 </urlset>`;
     res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
     res.type('application/xml').send(xml);
+  }));
+
+  app.get('/llms.txt', asyncHandler(async (req, res) => {
+    const baseUrl = resolveBaseUrl(req);
+    const [pubRes, categories] = await Promise.all([
+      fetchPublicShooliniBlogs(),
+      listShooliniCategories(),
+    ]);
+    const indexableBlogs = pubRes.ok
+      ? pubRes.posts.filter((p) => p.status === 'published' && p.robots === 'index, follow')
+      : [];
+
+    const lines = [
+      '# Shoolini University Online',
+      '',
+      '> UGC-entitled and NAAC A+ accredited online undergraduate and postgraduate degree programs from Shoolini University, Solan, Himachal Pradesh (NIRF #70 in India). Helpline: +91-6388603391.',
+      '',
+      '## Key Pages',
+      `- [Home — Online Degree Programs](${baseUrl}/shoolini-university-online): Overview of UGC-entitled UG/PG online degrees, rankings, eligibility, application process, scholarships, and Pay After Placement.`,
+      `- [Blog & Career Guides](${baseUrl}/blogs): Guides on fees, admissions, scholarships, placements, and career tracks.`,
+      '',
+      '## Online Degree Programs',
+      ...COURSES.map(
+        (c) => `- **${c.title} (${c.acronym})** — ${c.duration}. Eligibility: ${c.eligibility}. ${c.feeNote}.`
+      ),
+      '',
+      '## Blog Categories',
+      ...categories.map(
+        (c) => `- [${c.name}](${baseUrl}/blogs/category/${c.slug}): ${c.description || 'Online degree guides and updates.'}`
+      ),
+      '',
+      '## Published Guides',
+      ...indexableBlogs.map(
+        (p) => `- [${p.title}](${resolveBlogCanonicalUrl(baseUrl, p)}): ${p.metaDescription || p.excerpt}`
+      ),
+      '',
+      '## Disclaimer',
+      'Information portal acting as a marketing service partner for Shoolini University Online admission guidance. Refer to official university documentation for final fee and policy confirmation.',
+      '',
+    ];
+
+    res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
+    res.type('text/plain; charset=utf-8').send(lines.join('\n'));
   }));
 
   // --- Public Blog & Category Endpoints ---
@@ -1608,27 +1895,102 @@ ${blogXml}
       return out;
     };
 
+    const replacePageJsonLd = (html: string, graphItems: unknown[] | null): string => {
+      const stripped = html
+        .replace(/<script\s+id="shoolini-page-jsonld"[^>]*>[\s\S]*?<\/script>\s*/i, '')
+        .replace(/<script\s+id="shoolini-blog-jsonld"[^>]*>[\s\S]*?<\/script>\s*/i, '');
+      if (!graphItems || graphItems.length === 0) return stripped;
+      const serialized = safeJsonLd({
+        '@context': 'https://schema.org',
+        '@graph': graphItems,
+      });
+      return stripped.replace(
+        '</head>',
+        () => `  <script id="shoolini-page-jsonld" type="application/ld+json">${serialized}</script>\n  </head>`
+      );
+    };
+
+    const injectRootHtml = (html: string, innerHtml: string): string =>
+      html.replace('<div id="root"></div>', () => `<div id="root">${innerHtml}</div>`);
+
+    const makeNotFoundHtml = (baseUrl: string, titleText: string, messageText: string): string => {
+      const safeTitle = escapeHtml(titleText);
+      const out = cachedHtml
+        .replace(/<title>[\s\S]*?<\/title>/, () => `<title>${safeTitle}</title>`)
+        .replace(
+          /<meta\s+name="description"[\s\S]*?\/>/,
+          () => `<meta name="description" content="${escapeHtml(messageText)}" />`
+        )
+        .replace(
+          /<meta\s+name="robots"[\s\S]*?\/>/,
+          () => '<meta name="robots" content="noindex, nofollow" />'
+        )
+        .replace(/<link\s+rel="canonical"[^>]*>\s*/i, '')
+        .replace(/<meta\s+property="og:url"[^>]*>\s*/i, '');
+      const noLd = replacePageJsonLd(out, null);
+      return injectRootHtml(
+        noLd,
+        `<main class="max-w-lg mx-auto px-4 py-16 text-center"><h1>${safeTitle}</h1><p>${escapeHtml(messageText)}</p><p><a href="${escapeHtml(`${baseUrl}/shoolini-university-online`)}">Go to Homepage</a> · <a href="${escapeHtml(`${baseUrl}/blogs`)}">Browse Blogs</a></p></main>`
+      );
+    };
+
+    const makeBaseOrgGraph = (baseUrl: string) => [
+      {
+        '@type': 'WebSite',
+        name: UNIVERSITY_BRAND,
+        alternateName: 'Shoolini Online Degree Programs',
+        url: `${baseUrl}/shoolini-university-online`,
+      },
+      {
+        '@type': 'EducationalOrganization',
+        name: UNIVERSITY_BRAND,
+        alternateName: 'Shoolini University Solan Online Degree Programs',
+        url: `${baseUrl}/shoolini-university-online`,
+        logo: `${baseUrl}/icon-512x512.png`,
+        image: `${baseUrl}/og-shoolini-online.png`,
+        telephone: '+91-6388603391',
+      },
+    ];
+
     app.get('*', asyncHandler(async (req, res) => {
       if (!cachedHtml) {
         return res.sendFile(indexHtmlPath);
       }
 
-      const reqPath = SAFE_PATH_RE.test(req.path) ? req.path.replace(/\/+$/, '') : '';
-      const isAdminRoute = reqPath === '/admin' || reqPath.startsWith('/admin/');
       const baseUrl = resolveBaseUrl(req);
+      const rawNormalized = req.path === '/' ? '/' : req.path.replace(/\/+$/, '');
+
+      // Fix Soft-404: reject any non-root path containing unsafe chars or dots (e.g. .html, .php, .well-known/ard.json)
+      if (rawNormalized !== '/' && !SAFE_PATH_RE.test(rawNormalized)) {
+        res.status(404).setHeader('Cache-Control', 'no-cache');
+        return res.type('html').send(
+          makeNotFoundHtml(
+            baseUrl,
+            'Page Not Found | Shoolini University Online',
+            'The requested page could not be found on Shoolini University Online.'
+          )
+        );
+      }
+
+      const reqPath = rawNormalized;
+      const isAdminRoute = reqPath === '/admin' || reqPath.startsWith('/admin/');
 
       if (isAdminRoute) {
-        const noindexHtml = cachedHtml
-          .replace(
-            /<meta\s+name="robots"[\s\S]*?\/>/,
-            '<meta name="robots" content="noindex, nofollow" />'
-          )
-          .replace(/<link\s+rel="canonical"[^>]*>\s*/i, '');
+        const noindexHtml = replacePageJsonLd(
+          cachedHtml
+            .replace(
+              /<meta\s+name="robots"[\s\S]*?\/>/,
+              () => '<meta name="robots" content="noindex, nofollow" />'
+            )
+            .replace(/<link\s+rel="canonical"[^>]*>\s*/i, '')
+            .replace(/<meta\s+property="og:url"[^>]*>\s*/i, ''),
+          null
+        );
         res.setHeader('Cache-Control', 'no-store');
         return res.type('html').send(noindexHtml);
       }
 
-      const canonicalPath = !reqPath || reqPath === '/' ? '/shoolini-university-online' : reqPath;
+      const canonicalPath = reqPath === '/' ? SSR_LANDING_CANONICAL : reqPath;
       let canonicalUrl = `${baseUrl}${canonicalPath}`;
 
       let blogSlug = '';
@@ -1644,30 +2006,32 @@ ${blogXml}
         ? decodeURIComponent(canonicalPath.slice('/blogs/category/'.length))
         : '';
 
-      const [blogLookup, categoriesList] = await Promise.all([
+      const isBlogHub = canonicalPath === '/blogs' || canonicalPath === '/shoolini-university-online/blogs';
+      const routeMeta = SSR_PATH_META[canonicalPath];
+      const needsPublicLists = Boolean(categorySlug || isBlogHub || routeMeta?.isLanding || blogSlug);
+
+      const [blogLookup, pubBlogsRes, categoriesList] = await Promise.all([
         blogSlug ? resolvePublicBlogForSsr(blogSlug) : Promise.resolve({ post: null, available: true }),
-        categorySlug ? listShooliniCategories() : Promise.resolve([]),
+        needsPublicLists ? fetchPublicShooliniBlogs() : Promise.resolve({ ok: true as const, posts: [] as BlogPost[] }),
+        needsPublicLists ? listShooliniCategories() : Promise.resolve([] as BlogCategory[]),
       ]);
       const matchedBlog = blogLookup.post;
+      const allPubPosts = pubBlogsRes.ok ? pubBlogsRes.posts : [];
       const matchedCategory = categorySlug
         ? categoriesList.find((c) => c.slug === categorySlug) || null
         : null;
 
-      if (matchedBlog?.canonicalUrl) {
-        canonicalUrl = matchedBlog.canonicalUrl.startsWith('http')
-          ? matchedBlog.canonicalUrl
-          : `${baseUrl}${matchedBlog.canonicalUrl}`;
+      if (matchedBlog) {
+        canonicalUrl = resolveBlogCanonicalUrl(baseUrl, matchedBlog);
+      } else if (routeMeta) {
+        canonicalUrl = `${baseUrl}${routeMeta.canonicalPath}`;
       }
 
       let hydratedHtml = cachedHtml
         .replaceAll('https://onlineshoolini.in/shoolini-university-online', `${baseUrl}/shoolini-university-online`)
         .replaceAll('https://onlineshoolini.in/og-shoolini-online.png', `${baseUrl}/og-shoolini-online.png`)
         .replaceAll('"/og-shoolini-online.png"', `"${baseUrl}/og-shoolini-online.png"`)
-        .replaceAll('https://onlineshoolini.in/icon-512x512.png', `${baseUrl}/icon-512x512.png`)
-        .replace(
-          '"logo": "/icon-512x512.png"',
-          `"url": "${escapeHtml(canonicalUrl)}",\n            "logo": "${baseUrl}/icon-512x512.png"`
-        );
+        .replaceAll('https://onlineshoolini.in/icon-512x512.png', `${baseUrl}/icon-512x512.png`);
 
       let responseStatus = 200;
 
@@ -1680,8 +2044,10 @@ ${blogXml}
           ? matchedBlog.image
           : `${baseUrl}${matchedBlog.image}`;
         const safeBlogImg = escapeHtml(blogImg);
+        const catSlug = matchedBlog.categorySlug || 'admissions-and-ugc-guides';
 
         const graphItems: unknown[] = [
+          ...makeBaseOrgGraph(baseUrl),
           {
             '@type': 'BlogPosting',
             headline: matchedBlog.title,
@@ -1725,6 +2091,12 @@ ${blogXml}
               {
                 '@type': 'ListItem',
                 position: 3,
+                name: matchedBlog.category || 'Guides',
+                item: `${baseUrl}/blogs/category/${encodeURIComponent(catSlug)}`,
+              },
+              {
+                '@type': 'ListItem',
+                position: 4,
                 name: matchedBlog.title,
                 item: canonicalUrl,
               },
@@ -1733,74 +2105,75 @@ ${blogXml}
         ];
 
         if (matchedBlog.faqs && matchedBlog.faqs.length > 0) {
-          graphItems.push({
-            '@type': 'FAQPage',
-            mainEntity: matchedBlog.faqs.map((faq) => ({
-              '@type': 'Question',
-              name: faq.question,
-              acceptedAnswer: {
-                '@type': 'Answer',
-                text: faq.answer,
-              },
-            })),
-          });
+          const validFaqs = matchedBlog.faqs.filter((f) => f.question?.trim() && f.answer?.trim());
+          if (validFaqs.length > 0) {
+            graphItems.push({
+              '@type': 'FAQPage',
+              mainEntity: validFaqs.map((faq) => ({
+                '@type': 'Question',
+                name: faq.question,
+                acceptedAnswer: {
+                  '@type': 'Answer',
+                  text: faq.answer,
+                },
+              })),
+            });
+          }
         }
 
-        const blogSchema = safeJsonLd({
-          '@context': 'https://schema.org',
-          '@graph': graphItems,
-        });
-
         hydratedHtml = hydratedHtml
-          .replace(/<title>[\s\S]*?<\/title>/, `<title>${blogTitle}</title>`)
+          .replace(/<title>[\s\S]*?<\/title>/, () => `<title>${blogTitle}</title>`)
           .replace(
             /<meta\s+name="description"[\s\S]*?\/>/,
-            `<meta name="description" content="${blogDesc}" />`
+            () => `<meta name="description" content="${blogDesc}" />`
           )
           .replace(
             /<meta\s+name="keywords"[\s\S]*?\/>/,
-            `<meta name="keywords" content="${blogKeywords}" />`
+            () => `<meta name="keywords" content="${blogKeywords}" />`
           )
           .replace(
             /<meta\s+name="robots"[\s\S]*?\/>/,
-            `<meta name="robots" content="${blogRobots}" />`
+            () => `<meta name="robots" content="${blogRobots}" />`
           )
           .replace(
             '<meta property="og:type" content="website" />',
-            '<meta property="og:type" content="article" />'
+            () => '<meta property="og:type" content="article" />'
           )
           .replace(
             /<meta\s+property="og:title"[\s\S]*?\/>/,
-            `<meta property="og:title" content="${blogTitle}" />`
+            () => `<meta property="og:title" content="${blogTitle}" />`
           )
           .replace(
             /<meta\s+property="og:description"[\s\S]*?\/>/,
-            `<meta property="og:description" content="${blogDesc}" />`
+            () => `<meta property="og:description" content="${blogDesc}" />`
           )
           .replace(
             /<meta\s+name="twitter:title"[\s\S]*?\/>/,
-            `<meta name="twitter:title" content="${blogTitle}" />`
+            () => `<meta name="twitter:title" content="${blogTitle}" />`
           )
           .replace(
             /<meta\s+name="twitter:description"[\s\S]*?\/>/,
-            `<meta name="twitter:description" content="${blogDesc}" />`
+            () => `<meta name="twitter:description" content="${blogDesc}" />`
           )
-          .replaceAll(`content="${baseUrl}/og-shoolini-online.png"`, `content="${safeBlogImg}"`)
-          .replace(
-            '</head>',
-            `  <script id="shoolini-blog-jsonld" type="application/ld+json">${blogSchema}</script>\n  </head>`
-          );
+          .replaceAll(`content="${baseUrl}/og-shoolini-online.png"`, `content="${safeBlogImg}"`);
+
+        hydratedHtml = replacePageJsonLd(hydratedHtml, graphItems);
         hydratedHtml = injectCanonicalAndOgUrl(hydratedHtml, canonicalUrl);
+        hydratedHtml = injectRootHtml(
+          hydratedHtml,
+          renderSsrBlogArticleFallback(
+            baseUrl,
+            matchedBlog,
+            allPubPosts.filter((p) => p.id !== matchedBlog.id && p.robots === 'index, follow')
+          )
+        );
       } else if (blogSlug && blogLookup.available) {
         responseStatus = 404;
-        const notFoundTitle = escapeHtml('Article Not Found | Shoolini University Online');
-        hydratedHtml = hydratedHtml
-          .replace(/<title>[\s\S]*?<\/title>/, `<title>${notFoundTitle}</title>`)
-          .replace(
-            /<meta\s+name="robots"[\s\S]*?\/>/,
-            '<meta name="robots" content="noindex, nofollow" />'
-          )
-          .replace(/<link\s+rel="canonical"[^>]*>\s*/i, '');
+        hydratedHtml = makeNotFoundHtml(
+          baseUrl,
+          'Article Not Found | Shoolini University Online',
+          'This blog article may have been moved, unpublished, or does not exist.'
+        );
       } else if (matchedCategory) {
         const catTitle = escapeHtml(
           matchedCategory.seoTitle || `${matchedCategory.name} | Shoolini University Online`
@@ -1810,55 +2183,123 @@ ${blogXml}
             matchedCategory.description ||
             'Explore Shoolini University Online guides and career articles.'
         );
+        const graphItems: unknown[] = [
+          ...makeBaseOrgGraph(baseUrl),
+          {
+            '@type': 'CollectionPage',
+            name: matchedCategory.seoTitle || `${matchedCategory.name} | Shoolini University Online`,
+            description:
+              matchedCategory.metaDescription ||
+              matchedCategory.description ||
+              'Explore Shoolini University Online guides and career articles.',
+            url: canonicalUrl,
+          },
+          {
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'Home', item: `${baseUrl}/shoolini-university-online` },
+              { '@type': 'ListItem', position: 2, name: 'Blogs', item: `${baseUrl}/blogs` },
+              { '@type': 'ListItem', position: 3, name: matchedCategory.name, item: canonicalUrl },
+            ],
+          },
+        ];
         hydratedHtml = hydratedHtml
-          .replace(/<title>[\s\S]*?<\/title>/, `<title>${catTitle}</title>`)
+          .replace(/<title>[\s\S]*?<\/title>/, () => `<title>${catTitle}</title>`)
           .replace(
             /<meta\s+name="description"[\s\S]*?\/>/,
-            `<meta name="description" content="${catDesc}" />`
+            () => `<meta name="description" content="${catDesc}" />`
           )
           .replace(
             /<meta\s+property="og:title"[\s\S]*?\/>/,
-            `<meta property="og:title" content="${catTitle}" />`
+            () => `<meta property="og:title" content="${catTitle}" />`
           )
           .replace(
             /<meta\s+property="og:description"[\s\S]*?\/>/,
-            `<meta property="og:description" content="${catDesc}" />`
+            () => `<meta property="og:description" content="${catDesc}" />`
           )
           .replace(
             /<meta\s+name="twitter:title"[\s\S]*?\/>/,
-            `<meta name="twitter:title" content="${catTitle}" />`
+            () => `<meta name="twitter:title" content="${catTitle}" />`
           )
           .replace(
             /<meta\s+name="twitter:description"[\s\S]*?\/>/,
-            `<meta name="twitter:description" content="${catDesc}" />`
+            () => `<meta name="twitter:description" content="${catDesc}" />`
+          );
+        hydratedHtml = replacePageJsonLd(hydratedHtml, graphItems);
+        hydratedHtml = injectCanonicalAndOgUrl(hydratedHtml, canonicalUrl);
+        hydratedHtml = injectRootHtml(
+          hydratedHtml,
+          renderSsrBlogListFallback(baseUrl, allPubPosts, categoriesList, matchedCategory)
+        );
+      } else if (routeMeta) {
+        const safeTitle = escapeHtml(routeMeta.title);
+        const safeDesc = escapeHtml(routeMeta.description);
+        hydratedHtml = hydratedHtml
+          .replace(/<title>[\s\S]*?<\/title>/, () => `<title>${safeTitle}</title>`)
+          .replace(
+            /<meta\s+name="description"[\s\S]*?\/>/,
+            () => `<meta name="description" content="${safeDesc}" />`
+          )
+          .replace(
+            /<meta\s+property="og:title"[\s\S]*?\/>/,
+            () => `<meta property="og:title" content="${safeTitle}" />`
+          )
+          .replace(
+            /<meta\s+property="og:description"[\s\S]*?\/>/,
+            () => `<meta property="og:description" content="${safeDesc}" />`
+          )
+          .replace(
+            /<meta\s+name="twitter:title"[\s\S]*?\/>/,
+            () => `<meta name="twitter:title" content="${safeTitle}" />`
+          )
+          .replace(
+            /<meta\s+name="twitter:description"[\s\S]*?\/>/,
+            () => `<meta name="twitter:description" content="${safeDesc}" />`
           );
         hydratedHtml = injectCanonicalAndOgUrl(hydratedHtml, canonicalUrl);
-      } else {
-        const ssrTitle = SSR_PATH_TITLES[canonicalPath];
-        if (ssrTitle) {
-          const safeTitle = escapeHtml(ssrTitle);
-          hydratedHtml = hydratedHtml
-            .replace(/<title>[\s\S]*?<\/title>/, `<title>${safeTitle}</title>`)
-            .replace(
-              /<meta\s+property="og:title"[\s\S]*?\/>/,
-              `<meta property="og:title" content="${safeTitle}" />`
-            )
-            .replace(
-              /<meta\s+name="twitter:title"[\s\S]*?\/>/,
-              `<meta name="twitter:title" content="${safeTitle}" />`
-            );
-          hydratedHtml = injectCanonicalAndOgUrl(hydratedHtml, canonicalUrl);
+
+        if (isBlogHub) {
+          const graphItems: unknown[] = [
+            ...makeBaseOrgGraph(baseUrl),
+            {
+              '@type': 'CollectionPage',
+              name: routeMeta.title,
+              description: routeMeta.description,
+              url: canonicalUrl,
+            },
+            {
+              '@type': 'BreadcrumbList',
+              itemListElement: [
+                { '@type': 'ListItem', position: 1, name: 'Home', item: `${baseUrl}/shoolini-university-online` },
+                { '@type': 'ListItem', position: 2, name: 'Blogs', item: `${baseUrl}/blogs` },
+              ],
+            },
+          ];
+          hydratedHtml = replacePageJsonLd(hydratedHtml, graphItems);
+          hydratedHtml = injectRootHtml(
+            hydratedHtml,
+            renderSsrBlogListFallback(baseUrl, allPubPosts, categoriesList, null)
+          );
+        } else if (routeMeta.isLanding) {
+          const accept = String(req.headers.accept || '').toLowerCase();
+          const preloadTag = accept.includes('image/webp')
+            ? '  <link rel="preload" as="image" type="image/webp" href="/src/assets/images/hero_graduate_student_1795620420366.webp" fetchpriority="high" />\n  </head>'
+            : '  <link rel="preload" as="image" href="/src/assets/images/hero_graduate_student_1795620420366.jpg" fetchpriority="high" />\n  </head>';
+          hydratedHtml = hydratedHtml.replace('</head>', () => preloadTag);
+          hydratedHtml = injectRootHtml(
+            hydratedHtml,
+            renderSsrLandingFallback(baseUrl, allPubPosts, categoriesList)
+          );
         } else {
-          responseStatus = 404;
-          const notFoundTitle = escapeHtml('Page Not Found | Shoolini University Online');
-          hydratedHtml = hydratedHtml
-            .replace(/<title>[\s\S]*?<\/title>/, `<title>${notFoundTitle}</title>`)
-            .replace(
-              /<meta\s+name="robots"[\s\S]*?\/>/,
-              '<meta name="robots" content="noindex, nofollow" />'
-            )
-            .replace(/<link\s+rel="canonical"[^>]*>\s*/i, '');
+          hydratedHtml = replacePageJsonLd(hydratedHtml, makeBaseOrgGraph(baseUrl));
         }
+      } else {
+        responseStatus = 404;
+        hydratedHtml = makeNotFoundHtml(
+          baseUrl,
+          'Page Not Found | Shoolini University Online',
+          'The requested page could not be found on Shoolini University Online.'
+        );
       }
 
       res.status(responseStatus).setHeader('Cache-Control', 'no-cache');

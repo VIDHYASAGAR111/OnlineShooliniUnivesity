@@ -141,31 +141,51 @@ export function PublicBlogArticlePage({
         {/* Back + Breadcrumbs */}
         <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
           <nav aria-label="Breadcrumb" className="text-xs font-medium text-gray-500 flex flex-wrap items-center gap-1.5">
-            <button type="button" onClick={onNavigateHome} className="hover:text-[#FC1846] cursor-pointer">
+            <a
+              href="/shoolini-university-online"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigateHome();
+              }}
+              className="hover:text-[#FC1846] cursor-pointer"
+            >
               Home
-            </button>
-            <span>/</span>
-            <button type="button" onClick={onBackToBlogs} className="hover:text-[#FC1846] cursor-pointer">
+            </a>
+            <span aria-hidden="true">/</span>
+            <a
+              href="/blogs"
+              onClick={(e) => {
+                e.preventDefault();
+                onBackToBlogs();
+              }}
+              className="hover:text-[#FC1846] cursor-pointer"
+            >
               Blogs
-            </button>
-            <span>/</span>
-            <button
-              type="button"
-              onClick={() => onSelectCategory(post.categorySlug || 'admissions-and-ugc-guides')}
+            </a>
+            <span aria-hidden="true">/</span>
+            <a
+              href={`/blogs/category/${encodeURIComponent(post.categorySlug || 'admissions-and-ugc-guides')}`}
+              onClick={(e) => {
+                e.preventDefault();
+                onSelectCategory(post.categorySlug || 'admissions-and-ugc-guides');
+              }}
               className="text-[#FC1846] font-semibold hover:underline cursor-pointer"
             >
               {post.category}
-            </button>
+            </a>
           </nav>
 
-          <button
-            type="button"
-            onClick={onBackToBlogs}
+          <a
+            href="/blogs"
+            onClick={(e) => {
+              e.preventDefault();
+              onBackToBlogs();
+            }}
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-600 hover:text-[#1B3C87] cursor-pointer"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
+            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
             <span>All Shoolini Blogs</span>
-          </button>
+          </a>
         </div>
 
         {/* Two-Column Article + Sticky Counseling Sidebar */}

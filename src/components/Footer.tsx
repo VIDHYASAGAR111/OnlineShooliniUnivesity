@@ -20,7 +20,7 @@ const FOOTER_LINKS = [
   { label: 'Approvals', href: '/shoolini-university-online/approvals', sectionId: 'approvals' },
   { label: 'About US', href: '/shoolini-university-online/about-us', sectionId: 'about' },
   { label: 'Why US', href: '/shoolini-university-online/why-us', sectionId: 'why-us' },
-  { label: 'Blog', href: '/shoolini-university-online/blogs', sectionId: 'blogs' },
+  { label: 'Blog', href: '/blogs', sectionId: 'blogs' },
 ];
 
 export function Footer({ onOpenLegal, onNavigate }: FooterProps) {

@@ -95,6 +95,8 @@ const PATH_TO_SECTION: Record<string, string> = {
   '/why-us': 'why-us',
 };
 
+const LANDING_CANONICAL = '/shoolini-university-online';
+
 const PATH_TO_TITLE: Record<string, string> = {
   '/': 'Shoolini University Online Degree Programs | UGC Entitled & NAAC A+',
   '/shoolini-university-online': 'Shoolini University Online Degree Programs | UGC Entitled & NAAC A+',
@@ -104,16 +106,174 @@ const PATH_TO_TITLE: Record<string, string> = {
   '/shoolini-university-online/application-process': 'Online Admission Application Process | Shoolini University Online',
   '/shoolini-university-online/about-us': 'Pay After Placement & About Us | Shoolini University Online',
   '/shoolini-university-online/why-us': 'Why Choose Shoolini University Online | Mentorship & AI Placement',
+  '/programme': 'Top Online UG & PG Courses | Shoolini University Online',
+  '/approvals': 'Rankings & Approvals (NAAC A+, UGC, NIRF) | Shoolini University Online',
+  '/eligibility': 'Eligibility Criteria & Sample Degree | Shoolini University Online',
+  '/application-process': 'Online Admission Application Process | Shoolini University Online',
+  '/about-us': 'Pay After Placement & About Us | Shoolini University Online',
+  '/why-us': 'Why Choose Shoolini University Online | Mentorship & AI Placement',
   '/blogs': 'Shoolini University Online Blog & Career Guides',
   '/shoolini-university-online/blogs': 'Shoolini University Online Blog & Career Guides',
+  '/privacy-policy': 'Privacy Policy | Shoolini University Online',
+  '/terms': 'Terms & Copyright Attribution | Shoolini University Online',
   '/shoolini-university-online/privacy-policy': 'Privacy Policy | Shoolini University Online',
   '/shoolini-university-online/terms': 'Terms & Copyright Attribution | Shoolini University Online',
 };
 
 const DEFAULT_META_DESCRIPTION =
-  'Explore UGC-entitled Online MBA, MCA, MA, MCom, MSc, BBA, BCOM & BCA degrees at Shoolini University, Solan. Check eligibility, application process, sample degree & Pay After Placement.';
+  'Explore UGC-entitled Online MBA, MCA, MA, MCom, MSc, BBA, BCOM & BCA degrees at Shoolini University, Solan. Check eligibility, fees, sample degree & Pay After Placement.';
+
+const PATH_TO_DESCRIPTION: Record<string, string> = {
+  '/': DEFAULT_META_DESCRIPTION,
+  '/shoolini-university-online': DEFAULT_META_DESCRIPTION,
+  '/shoolini-university-online/programme':
+    'Compare UGC-entitled Online MBA, MCA, MA, BBA, BCOM and BCA programs at Shoolini University Online with durations, specializations, and scholarship details.',
+  '/shoolini-university-online/approvals':
+    'View Shoolini University Online accreditations and rankings including UGC entitlement, NAAC A+ grade, NIRF #70 in India, THE Impact Rankings, and QS rankings.',
+  '/shoolini-university-online/eligibility':
+    'Check eligibility requirements for Shoolini University Online UG and PG degree programs and preview the official UGC-entitled degree certificate.',
+  '/shoolini-university-online/application-process':
+    'Follow the 8-step Shoolini University Online admission process: register, select your degree, pay semester fees online, upload documents, and confirm enrolment.',
+  '/shoolini-university-online/about-us':
+    'Learn about Shoolini University Online outcome-based education and Pay After Placement model (70% upfront and 30% after securing a job or further studies).',
+  '/shoolini-university-online/why-us':
+    'Discover faculty mentorship, FirstU career support, Siqandar AI interview prep, free career add-ons, and recruiter drives at Shoolini University Online.',
+  '/programme':
+    'Compare UGC-entitled Online MBA, MCA, MA, BBA, BCOM and BCA programs at Shoolini University Online with durations, specializations, and scholarship details.',
+  '/approvals':
+    'View Shoolini University Online accreditations and rankings including UGC entitlement, NAAC A+ grade, NIRF #70 in India, THE Impact Rankings, and QS rankings.',
+  '/eligibility':
+    'Check eligibility requirements for Shoolini University Online UG and PG degree programs and preview the official UGC-entitled degree certificate.',
+  '/application-process':
+    'Follow the 8-step Shoolini University Online admission process: register, select your degree, pay semester fees online, upload documents, and confirm enrolment.',
+  '/about-us':
+    'Learn about Shoolini University Online outcome-based education and Pay After Placement model (70% upfront and 30% after securing a job or further studies).',
+  '/why-us':
+    'Discover faculty mentorship, FirstU career support, Siqandar AI interview prep, free career add-ons, and recruiter drives at Shoolini University Online.',
+  '/blogs':
+    'Read Shoolini University Online guides on UGC-entitled MBA, MCA, BBA, B.Com & BCA degrees, fees, scholarships, Pay After Placement, and career roadmaps.',
+  '/shoolini-university-online/blogs':
+    'Read Shoolini University Online guides on UGC-entitled MBA, MCA, BBA, B.Com & BCA degrees, fees, scholarships, Pay After Placement, and career roadmaps.',
+  '/privacy-policy':
+    'Read the Privacy Policy explaining how Shoolini University Online collects, protects, and uses student admission enquiry information.',
+  '/terms':
+    'Review Terms of Use, disclaimers, and copyright attribution for the Shoolini University Online Information Portal.',
+  '/shoolini-university-online/privacy-policy':
+    'Read the Privacy Policy explaining how Shoolini University Online collects, protects, and uses student admission enquiry information.',
+  '/shoolini-university-online/terms':
+    'Review Terms of Use, disclaimers, and copyright attribution for the Shoolini University Online Information Portal.',
+};
+
+const PATH_TO_CANONICAL: Record<string, string> = {
+  '/': LANDING_CANONICAL,
+  '/shoolini-university-online': LANDING_CANONICAL,
+  '/shoolini-university-online/programme': LANDING_CANONICAL,
+  '/shoolini-university-online/approvals': LANDING_CANONICAL,
+  '/shoolini-university-online/eligibility': LANDING_CANONICAL,
+  '/shoolini-university-online/application-process': LANDING_CANONICAL,
+  '/shoolini-university-online/about-us': LANDING_CANONICAL,
+  '/shoolini-university-online/why-us': LANDING_CANONICAL,
+  '/programme': LANDING_CANONICAL,
+  '/approvals': LANDING_CANONICAL,
+  '/eligibility': LANDING_CANONICAL,
+  '/application-process': LANDING_CANONICAL,
+  '/about-us': LANDING_CANONICAL,
+  '/why-us': LANDING_CANONICAL,
+  '/blogs': '/blogs',
+  '/shoolini-university-online/blogs': '/blogs',
+  '/privacy-policy': '/shoolini-university-online/privacy-policy',
+  '/terms': '/shoolini-university-online/terms',
+  '/shoolini-university-online/privacy-policy': '/shoolini-university-online/privacy-policy',
+  '/shoolini-university-online/terms': '/shoolini-university-online/terms',
+};
+
 const DEFAULT_META_KEYWORDS =
   'Shoolini University Online, Solan University Online Degree, Online MBA, Online MCA, Online BBA, Online BCA, Online BCOM, Online MA, Online MCom, Online MSc, Shoolini Online Eligibility Criteria, Shoolini University Online Application Process, UGC Entitled Online Degree, Pay After Placement';
+
+const SAFE_CANONICAL_PATH_RE = /^\/[a-zA-Z0-9/_-]{0,160}$/;
+const INITIAL_LANDING_JSONLD: string | null =
+  typeof window !== 'undefined' &&
+  (PATH_TO_SECTION[window.location.pathname.replace(/\/+$/, '') || '/'] !== undefined)
+    ? document.getElementById('shoolini-page-jsonld')?.textContent || null
+    : null;
+
+function resolveBlogCanonicalUrl(origin: string, post: BlogPost): string {
+  const raw = (post.canonicalUrl || '').trim();
+  if (raw.startsWith('/') && SAFE_CANONICAL_PATH_RE.test(raw)) {
+    return `${origin}${raw.replace(/\/+$/, '')}`;
+  }
+  if (/^https?:\/\//i.test(raw)) {
+    try {
+      const parsed = new URL(raw);
+      if (parsed.origin === origin) {
+        return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+  return `${origin}/blogs/${post.id}`;
+}
+
+function removeMetaTag(attr: 'name' | 'property', key: string) {
+  document.querySelector(`meta[${attr}="${key}"]`)?.remove();
+}
+
+function removeCanonicalTag() {
+  document.querySelector('link[rel="canonical"]')?.remove();
+}
+
+function setCanonicalTag(href: string) {
+  let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+  if (!canonical) {
+    canonical = document.createElement('link');
+    canonical.rel = 'canonical';
+    document.head.appendChild(canonical);
+  }
+  canonical.href = href;
+}
+
+function replacePageJsonLd(graphItems: unknown[] | null, rawJson?: string | null) {
+  document.getElementById('shoolini-blog-jsonld')?.remove();
+  const existing = document.getElementById('shoolini-page-jsonld') as HTMLScriptElement | null;
+  if (!graphItems && !rawJson) {
+    existing?.remove();
+    return;
+  }
+  let ldScript = existing;
+  if (!ldScript) {
+    ldScript = document.createElement('script');
+    ldScript.id = 'shoolini-page-jsonld';
+    ldScript.type = 'application/ld+json';
+    document.head.appendChild(ldScript);
+  }
+  ldScript.textContent =
+    rawJson ??
+    JSON.stringify({
+      '@context': 'https://schema.org',
+      '@graph': graphItems,
+    }).replace(/</g, '\\u003c');
+}
+
+function makeBaseOrgGraph(origin: string) {
+  return [
+    {
+      '@type': 'WebSite',
+      name: 'Shoolini University Online',
+      alternateName: 'Shoolini Online Degree Programs',
+      url: `${origin}/shoolini-university-online`,
+    },
+    {
+      '@type': 'EducationalOrganization',
+      name: 'Shoolini University Online',
+      alternateName: 'Shoolini University Solan Online Degree Programs',
+      url: `${origin}/shoolini-university-online`,
+      logo: `${origin}/icon-512x512.png`,
+      image: `${origin}/og-shoolini-online.png`,
+      telephone: '+91-6388603391',
+    },
+  ];
+}
 
 function upsertMetaTag(attr: 'name' | 'property', key: string, content: string) {
   let tag = document.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
@@ -131,44 +291,30 @@ function syncSeoHead(
   activeCategory?: BlogCategory | null
 ) {
   const cleanPath =
-    pathname === '/' ? '/shoolini-university-online' : pathname.replace(/\/+$/, '') || '/shoolini-university-online';
+    pathname === '/' ? LANDING_CANONICAL : pathname.replace(/\/+$/, '') || LANDING_CANONICAL;
   const origin = window.location.origin;
 
   if (cleanPath === '/admin' || cleanPath.startsWith('/admin/')) {
     document.title = 'Shoolini University Online | Admin CMS';
     upsertMetaTag('name', 'robots', 'noindex, nofollow');
     upsertMetaTag('name', 'description', 'Protected administration panel for Shoolini University Online.');
-    const existingLd = document.getElementById('shoolini-blog-jsonld');
-    if (existingLd) existingLd.remove();
+    removeCanonicalTag();
+    removeMetaTag('property', 'og:url');
+    replacePageJsonLd(null);
     return;
   }
-
-  if (blogPost === undefined && activeCategory === undefined) {
-    // Unknown 404 route sentinel handled below when explicitly passed null/notFound
-  }
-
-  const resolvedCanonical =
-    blogPost?.canonicalUrl && /^https?:\/\//i.test(blogPost.canonicalUrl)
-      ? blogPost.canonicalUrl
-      : blogPost?.canonicalUrl?.startsWith('/')
-        ? `${origin}${blogPost.canonicalUrl}`
-        : `${origin}${cleanPath}`;
-
-  let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
-  if (!canonical) {
-    canonical = document.createElement('link');
-    canonical.rel = 'canonical';
-    document.head.appendChild(canonical);
-  }
-  canonical.href = resolvedCanonical;
 
   const defaultOgImageUrl = `${origin}/og-shoolini-online.png`;
 
   if (blogPost) {
+    const resolvedCanonical = resolveBlogCanonicalUrl(origin, blogPost);
+    setCanonicalTag(resolvedCanonical);
+
     const title = blogPost.seoTitle || blogPost.title;
     const description = blogPost.metaDescription || blogPost.excerpt;
     const keywords = blogPost.keywords.join(', ') || DEFAULT_META_KEYWORDS;
     const robots = blogPost.robots || 'index, follow';
+    const catSlug = blogPost.categorySlug || 'admissions-and-ugc-guides';
     const rawOgImg = blogPost.ogImage || blogPost.image;
     const safeImage = isSafeBlogImageUrl(rawOgImg)
       ? rawOgImg.startsWith('http')
@@ -190,6 +336,7 @@ function syncSeoHead(
     upsertMetaTag('name', 'twitter:image', safeImage);
 
     const graphItems: unknown[] = [
+      ...makeBaseOrgGraph(origin),
       {
         '@type': 'BlogPosting',
         headline: blogPost.title,
@@ -197,7 +344,7 @@ function syncSeoHead(
         image: safeImage,
         author: {
           '@type': 'Person',
-          name: blogPost.author || 'Shoolini Online Editorial Team',
+          name: blogPost.author || 'Shoolini University Online',
         },
         publisher: {
           '@type': 'Organization',
@@ -233,6 +380,12 @@ function syncSeoHead(
           {
             '@type': 'ListItem',
             position: 3,
+            name: blogPost.category || 'Guides',
+            item: `${origin}/blogs/category/${encodeURIComponent(catSlug)}`,
+          },
+          {
+            '@type': 'ListItem',
+            position: 4,
             name: blogPost.title,
             item: resolvedCanonical,
           },
@@ -240,37 +393,30 @@ function syncSeoHead(
       },
     ];
 
-    if (Array.isArray(blogPost.faqs) && blogPost.faqs.length > 0) {
+    const validFaqs = Array.isArray(blogPost.faqs)
+      ? blogPost.faqs.filter((f) => f.question?.trim() && f.answer?.trim())
+      : [];
+    if (validFaqs.length > 0) {
       graphItems.push({
         '@type': 'FAQPage',
-        mainEntity: blogPost.faqs
-          .filter((f) => f.question?.trim() && f.answer?.trim())
-          .map((f) => ({
-            '@type': 'Question',
-            name: f.question,
-            acceptedAnswer: {
-              '@type': 'Answer',
-              text: f.answer,
-            },
-          })),
+        mainEntity: validFaqs.map((f) => ({
+          '@type': 'Question',
+          name: f.question,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: f.answer,
+          },
+        })),
       });
     }
 
-    let ldScript = document.getElementById('shoolini-blog-jsonld') as HTMLScriptElement | null;
-    if (!ldScript) {
-      ldScript = document.createElement('script');
-      ldScript.id = 'shoolini-blog-jsonld';
-      ldScript.type = 'application/ld+json';
-      document.head.appendChild(ldScript);
-    }
-    ldScript.textContent = JSON.stringify({
-      '@context': 'https://schema.org',
-      '@graph': graphItems,
-    }).replace(/</g, '\\u003c');
+    replacePageJsonLd(graphItems);
     return;
   }
 
   if (activeCategory) {
+    const resolvedCanonical = `${origin}/blogs/category/${encodeURIComponent(activeCategory.slug)}`;
+    setCanonicalTag(resolvedCanonical);
     const title = activeCategory.seoTitle || `${activeCategory.name} | Shoolini University Online`;
     const description =
       activeCategory.metaDescription ||
@@ -284,8 +430,27 @@ function syncSeoHead(
     upsertMetaTag('property', 'og:title', title);
     upsertMetaTag('property', 'og:description', description);
     upsertMetaTag('property', 'og:image', defaultOgImageUrl);
-    const existingLd = document.getElementById('shoolini-blog-jsonld');
-    if (existingLd) existingLd.remove();
+    upsertMetaTag('name', 'twitter:title', title);
+    upsertMetaTag('name', 'twitter:description', description);
+    upsertMetaTag('name', 'twitter:image', defaultOgImageUrl);
+
+    replacePageJsonLd([
+      ...makeBaseOrgGraph(origin),
+      {
+        '@type': 'CollectionPage',
+        name: title,
+        description,
+        url: resolvedCanonical,
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: `${origin}/shoolini-university-online` },
+          { '@type': 'ListItem', position: 2, name: 'Blogs', item: `${origin}/blogs` },
+          { '@type': 'ListItem', position: 3, name: activeCategory.name, item: resolvedCanonical },
+        ],
+      },
+    ]);
     return;
   }
 
@@ -294,37 +459,55 @@ function syncSeoHead(
     document.title = 'Page Not Found | Shoolini University Online';
     upsertMetaTag('name', 'description', 'The requested page could not be found on Shoolini University Online.');
     upsertMetaTag('name', 'robots', 'noindex, nofollow');
-    const existingLd = document.getElementById('shoolini-blog-jsonld');
-    if (existingLd) existingLd.remove();
+    removeCanonicalTag();
+    removeMetaTag('property', 'og:url');
+    replacePageJsonLd(null);
     return;
   }
+
+  const canonicalPath = PATH_TO_CANONICAL[cleanPath] || LANDING_CANONICAL;
+  const resolvedCanonical = `${origin}${canonicalPath}`;
+  setCanonicalTag(resolvedCanonical);
 
   const pageTitle =
     PATH_TO_TITLE[cleanPath] ||
     'Shoolini University Online Degree Programs | UGC Entitled & NAAC A+';
+  const pageDescription = PATH_TO_DESCRIPTION[cleanPath] || DEFAULT_META_DESCRIPTION;
   document.title = pageTitle;
-  upsertMetaTag('name', 'description', DEFAULT_META_DESCRIPTION);
+  upsertMetaTag('name', 'description', pageDescription);
   upsertMetaTag('name', 'keywords', DEFAULT_META_KEYWORDS);
   upsertMetaTag('name', 'robots', 'index, follow');
   upsertMetaTag('property', 'og:type', 'website');
   upsertMetaTag('property', 'og:url', resolvedCanonical);
   upsertMetaTag('property', 'og:title', pageTitle);
-  upsertMetaTag(
-    'property',
-    'og:description',
-    'Learn with purpose. Grow with confidence. Apply for NAAC A+ accredited Online MBA, MCA, MA, BBA, BCOM & BCA programs at Shoolini University, Solan.'
-  );
+  upsertMetaTag('property', 'og:description', pageDescription);
   upsertMetaTag('property', 'og:image', defaultOgImageUrl);
   upsertMetaTag('name', 'twitter:title', pageTitle);
-  upsertMetaTag(
-    'name',
-    'twitter:description',
-    'Explore UGC-entitled Online MBA, MCA, MA, BBA, BCOM & BCA degrees at Shoolini University, Solan with up to 30% scholarship & Pay After Placement.'
-  );
+  upsertMetaTag('name', 'twitter:description', pageDescription);
   upsertMetaTag('name', 'twitter:image', defaultOgImageUrl);
 
-  const existingLd = document.getElementById('shoolini-blog-jsonld');
-  if (existingLd) existingLd.remove();
+  if (canonicalPath === '/blogs') {
+    replacePageJsonLd([
+      ...makeBaseOrgGraph(origin),
+      {
+        '@type': 'CollectionPage',
+        name: pageTitle,
+        description: pageDescription,
+        url: resolvedCanonical,
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: `${origin}/shoolini-university-online` },
+          { '@type': 'ListItem', position: 2, name: 'Blogs', item: `${origin}/blogs` },
+        ],
+      },
+    ]);
+  } else if (canonicalPath === LANDING_CANONICAL && INITIAL_LANDING_JSONLD) {
+    replacePageJsonLd(null, INITIAL_LANDING_JSONLD);
+  } else {
+    replacePageJsonLd(makeBaseOrgGraph(origin));
+  }
 }
 
 type ActiveView =
@@ -656,20 +839,26 @@ export default function App() {
                 online degree programs or career guides below.
               </p>
               <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => navigateUrl('/shoolini-university-online')}
+                <a
+                  href="/shoolini-university-online"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateUrl('/shoolini-university-online');
+                  }}
                   className="shoolini-gradient-btn text-white text-sm font-semibold px-5 py-2.5 rounded-lg cursor-pointer"
                 >
                   Go to Homepage
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigateUrl('/blogs')}
+                </a>
+                <a
+                  href="/blogs"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateUrl('/blogs');
+                  }}
                   className="border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 text-sm font-semibold px-5 py-2.5 rounded-lg cursor-pointer"
                 >
                   Browse Blogs
-                </button>
+                </a>
               </div>
             </div>
           </section>

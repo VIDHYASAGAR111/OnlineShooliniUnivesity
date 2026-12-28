@@ -72,6 +72,7 @@ export function LatestBlogsSection({
             {onOpenAdminCms && (
               <a
                 href="/admin/login"
+                rel="nofollow"
                 onClick={(e) => {
                   e.preventDefault();
                   onOpenAdminCms();

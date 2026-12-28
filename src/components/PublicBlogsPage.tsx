@@ -64,21 +64,27 @@ export function PublicBlogsPage({
       <div className="max-w-[1220px] mx-auto px-4 sm:px-6 lg:px-8">
         {/* Breadcrumbs */}
         <nav aria-label="Breadcrumb" className="text-xs font-medium text-gray-500 mb-4 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onNavigateHome}
+          <a
+            href="/shoolini-university-online"
+            onClick={(e) => {
+              e.preventDefault();
+              onNavigateHome();
+            }}
             className="hover:text-[#FC1846] cursor-pointer"
           >
             Home
-          </button>
+          </a>
           <span aria-hidden="true">/</span>
-          <button
-            type="button"
-            onClick={() => onSelectCategory(undefined)}
+          <a
+            href="/blogs"
+            onClick={(e) => {
+              e.preventDefault();
+              onSelectCategory(undefined);
+            }}
             className={activeCategory ? 'hover:text-[#FC1846] cursor-pointer' : 'text-gray-900 font-semibold'}
           >
             Blogs
-          </button>
+          </a>
           {activeCategory && (
             <>
               <span aria-hidden="true">/</span>
@@ -117,11 +123,12 @@ export function PublicBlogsPage({
           </div>
         </div>
 
-        {/* Category Filter Bar */}
+        {/* Category Filter Bar (Crawlable Internal Links) */}
         <div className="mt-6 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
+          <a
+            href="/blogs"
+            onClick={(e) => {
+              e.preventDefault();
               onSelectCategory(undefined);
               setPage(1);
             }}
@@ -132,7 +139,7 @@ export function PublicBlogsPage({
             }`}
           >
             All Articles ({posts.length})
-          </button>
+          </a>
           {categories.map((cat) => {
             const count = posts.filter(
               (p) =>
@@ -141,10 +148,11 @@ export function PublicBlogsPage({
             ).length;
             const selected = activeCategorySlug === cat.slug;
             return (
-              <button
+              <a
                 key={cat.id}
-                type="button"
-                onClick={() => {
+                href={`/blogs/category/${encodeURIComponent(cat.slug)}`}
+                onClick={(e) => {
+                  e.preventDefault();
                   onSelectCategory(cat.slug);
                   setPage(1);
                 }}
@@ -155,7 +163,7 @@ export function PublicBlogsPage({
                 }`}
               >
                 {cat.name} ({count})
-              </button>
+              </a>
             );
           })}
         </div>

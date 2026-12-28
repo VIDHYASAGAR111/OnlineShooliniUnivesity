@@ -188,16 +188,43 @@ async function main() {
   );
 
   const sitemap = await timedFetch('/sitemap.xml');
+  const sitemapLocs = [...sitemap.text.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+  const uniqueLocs = new Set(sitemapLocs);
+  const scrollAnchorPaths = ['/programme', '/approvals', '/eligibility', '/application-process', '/about-us', '/why-us'];
+  const hasDuplicateScrollAnchors = sitemapLocs.some((loc) =>
+    scrollAnchorPaths.some((suffix) => loc.endsWith(`/shoolini-university-online${suffix}`))
+  );
   const sitemapOk =
     sitemap.ok &&
     sitemap.res.status === 200 &&
     sitemap.text.includes('<urlset') &&
-    sitemap.text.includes('/shoolini-university-online');
+    sitemap.text.includes('/shoolini-university-online') &&
+    uniqueLocs.size === sitemapLocs.length &&
+    !hasDuplicateScrollAnchors;
   record(
     'SEO',
     'GET /sitemap.xml',
     sitemapOk,
-    sitemap.ok ? `HTTP ${sitemap.res.status}, URLs=${(sitemap.text.match(/<url>/g) || []).length}` : sitemap.error
+    sitemap.ok
+      ? `HTTP ${sitemap.res.status}, URLs=${sitemapLocs.length}, unique=${uniqueLocs.size}, scrollAnchors=${hasDuplicateScrollAnchors}`
+      : sitemap.error
+  );
+
+  const llms = await timedFetch('/llms.txt');
+  const llmsCt = llms.ok ? llms.res.headers.get('content-type') || '' : '';
+  record(
+    'SEO',
+    'GET /llms.txt',
+    Boolean(llms.ok && llms.res.status === 200 && llmsCt.includes('text/plain')),
+    llms.ok ? `HTTP ${llms.res.status} (${llmsCt})` : llms.error
+  );
+
+  const soft404Check = await timedFetch('/nonexistent-seo-test.html');
+  record(
+    'SEO',
+    'Soft-404 Guard (/nonexistent-seo-test.html)',
+    Boolean(soft404Check.ok && soft404Check.res.status === 404),
+    soft404Check.ok ? `HTTP ${soft404Check.res.status} (expected 404)` : soft404Check.error
   );
 
   // 3. API & Database Readiness Checks

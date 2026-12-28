@@ -46,16 +46,22 @@ export function HeroSection({
               {/* Compact Graduate Portrait on Mobile (< md) */}
               <div className="md:hidden shrink-0 w-28 sm:w-36 self-end overflow-hidden">
                 {!imgFailed && (
-                  <img
-                    src="/src/assets/images/hero_graduate_student_1795620420366.jpg"
-                    alt="Shoolini University Online graduate"
-                    width={720}
-                    height={964}
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                    onError={() => setImgFailed(true)}
-                    className="w-full h-auto object-contain object-bottom mix-blend-multiply select-none scale-[1.08] origin-bottom"
-                  />
+                  <picture>
+                    <source
+                      srcSet="/src/assets/images/hero_graduate_student_1795620420366.webp"
+                      type="image/webp"
+                    />
+                    <img
+                      src="/src/assets/images/hero_graduate_student_1795620420366.jpg"
+                      alt="Shoolini University Online graduate"
+                      width={720}
+                      height={964}
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      onError={() => setImgFailed(true)}
+                      className="w-full h-auto object-contain object-bottom mix-blend-multiply select-none scale-[1.08] origin-bottom"
+                    />
+                  </picture>
                 )}
               </div>
             </div>
@@ -83,17 +89,23 @@ export function HeroSection({
           {/* Center Graduate Portrait (Desktop lg+) */}
           <div className="hidden lg:flex lg:col-span-1 self-stretch justify-center items-end">
             {!imgFailed ? (
-              <img
-                src="/src/assets/images/hero_graduate_student_1795620420366.jpg"
-                alt="Shoolini University Online graduate in academic gown holding degree scroll"
-                width={720}
-                height={964}
-                fetchPriority="high"
-                decoding="async"
-                referrerPolicy="no-referrer"
-                onError={() => setImgFailed(true)}
-                className="w-[320px] xl:w-[348px] max-w-none h-auto object-contain object-bottom mix-blend-multiply select-none"
-              />
+              <picture>
+                <source
+                  srcSet="/src/assets/images/hero_graduate_student_1795620420366.webp"
+                  type="image/webp"
+                />
+                <img
+                  src="/src/assets/images/hero_graduate_student_1795620420366.jpg"
+                  alt="Shoolini University Online graduate in academic gown holding degree scroll"
+                  width={720}
+                  height={964}
+                  fetchPriority="high"
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  onError={() => setImgFailed(true)}
+                  className="w-[320px] xl:w-[348px] max-w-none h-auto object-contain object-bottom mix-blend-multiply select-none"
+                />
+              </picture>
             ) : (
               <div className="w-60 h-72 rounded-t-2xl bg-[#FFE3E7] flex flex-col items-center justify-center text-[#FC1846] p-6 text-center">
                 <GraduationCap className="w-16 h-16 mb-2" />
